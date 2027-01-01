@@ -111,9 +111,9 @@ class ServerTest(unittest.TestCase):
         files = {"default.xex": bytes(program), "data": {"level.bin": self.big, "more": {"a.txt": b"a"}}, "empty.txt": b"",
                  "$SystemUpdate": {"system.manifest": b"no"}}
         for start in (0, 0x2080000):
-            self.put("Games/Um Jôgo: o retorno, edição de colecionador.iso", disc_image(files, start))
+            self.put("Games/Um Jôgo; o retorno, edição de colecionador.iso", disc_image(files, start))
             self.shelf.scan()
-            name = "Um Jôgo: o retorno, edição de colecionador"
+            name = "Um Jôgo; o retorno, edição de colecionador"
             self.assertEqual(self.games()[name]["title"], "45410830")
             paths, listed = self.files(name)
             folder = "Games/Um Jogo o retorno edicao de colecionador/"
@@ -124,13 +124,13 @@ class ServerTest(unittest.TestCase):
             part = self.shelf.shared[folder + "data/level.bin"]
             self.assertEqual(part.read(len(self.big) * 2), self.big)
         # Cut short, as it is while it's copied; what isn't an image; and one that was extracted.
-        self.put("Games/Um Jôgo: o retorno, edição de colecionador.iso", disc_image(files, 0)[:3000000])
+        self.put("Games/Um Jôgo; o retorno, edição de colecionador.iso", disc_image(files, 0)[:3000000])
         self.put("Games/Other.iso", b"no" * 100000)
         self.put("Games/My Game.iso", disc_image(files, 0))
         before = len(self.games())
         self.shelf.scan()
         self.assertEqual(len(self.games()), before - 1)
-        self.assertEqual(set(self.shelf.skipped), {"Um Jôgo: o retorno, edição de colecionador.iso", "Other.iso"})
+        self.assertEqual(set(self.shelf.skipped), {"Um Jôgo; o retorno, edição de colecionador.iso", "Other.iso"})
         self.assertTrue((self.root / "Games/Other.iso").exists())
 
     def test_loose_roms(self):
