@@ -1,0 +1,39 @@
+# Xtreme360 Server
+
+Shares copies of your own games from your computer, for [Xtreme360](https://github.com/msntsroot/xtreme360) to install on
+your Xbox 360. One file, and nothing to install but Python 3.10 or later.
+
+*Compartilha cópias dos seus próprios jogos, para o Xtreme360 instalar no seu Xbox 360. Um arquivo só, e você só precisa do
+Python 3.10 ou mais novo.*
+
+1. **Put your games in a folder / Ponha os jogos em uma pasta**
+
+   | | |
+   |---|---|
+   | `Games/<name>/default.xex` | Extracted games / Jogos em pasta |
+   | `Content/0000000000000000/<title>/<type>/<file>` | GOD, XBLA |
+   | `Roms/<system>/` | Games for emulators / Jogos para emuladores |
+
+   Names: up to 42 characters, no accents. / Nomes: até 42 caracteres, sem acentos.
+
+2. **Share it / Compartilhe**
+
+   ```bash
+   python3 xtreme360_server.py my-games
+   ```
+
+3. **In Xtreme360 / No Xtreme360:** Downloads, **X**, and the address it shows / e o endereço que aparecer.
+
+| Option | |
+|---|---|
+| `--password 1234` | Asked of whoever connects / Pedida a quem se conecta |
+| `--name "My shelf"` | What the launcher shows / O nome no launcher |
+| `--index-only` | Only writes the lists, for another web server / Só grava as listas, para outro servidor web |
+
+It shares only the games it lists, and nothing else in the folder. At home, the password isn't encrypted: don't open this to
+the internet. / Só os jogos listados são compartilhados. A senha não é cifrada: não abra isto para a internet.
+
+**For copies of games you own.** The project neither has nor suggests servers. / **Para cópias de jogos que são seus.** O
+projeto não tem nem sugere servidores.
+
+[The format, and a checker](https://msntsroot.github.io/xtreme360/server/) · Tests: `python3 tests/test_server.py` · GPL-3.0 or later
