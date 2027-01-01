@@ -6,6 +6,8 @@ on:
 permissions:
   contents: read
 jobs:
+  origins:
+    uses: Open-Xtreme-360/.github/.github/workflows/origins.yml@main
   server:
     strategy:
       matrix:
