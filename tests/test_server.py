@@ -65,6 +65,13 @@ def package(name, kind, title):
     return bytes(header)
 
 
+def has_zstd():
+    try:
+        return bool(server.zstd())
+    except OSError:
+        return False
+
+
 def zar(files):
     """Files one after the other, in blocks that are compressed, and a tree of them."""
     data, tree, names = b"", [], bytearray()
@@ -330,7 +337,7 @@ class ServerTest(unittest.TestCase):
         self.put("Games/Other.xiso.iso", disc)
         self.put("Games/picture.img", b"no disc")
         names = ["Packed", "Cut", "Two", "Other"]
-        if shutil.which("zstd"):
+        if shutil.which("zstd") and has_zstd():
             self.put("Games/Archive.zar", zar({"default.xex": program("12345678"), "data/level.bin": self.big, "$SystemUpdate/a": b"no"}))
             names.append("Archive")
         self.shelf.scan()
@@ -420,7 +427,8 @@ class ServerTest(unittest.TestCase):
         def serve(text, *more):
             self.put("server.conf", text.encode())
             return subprocess.run([sys.executable, server.__file__, "--config", str(self.root / "server.conf"), "--index-only", *more],
-                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8")
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                                  env={**os.environ, "PYTHONIOENCODING": "utf-8"})
 
         good = f"folder = {self.root}\n"
         for text, more, on in ((good, (), False), (good + "streaming = on\n", (), True), (good + "streaming = on\n", ("--streaming", "off"), False), (good + "streaming =\n", (), False)):
