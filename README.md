@@ -36,7 +36,7 @@ jogar pela rede. Um arquivo só, e você só precisa do Python 3.10 ou mais novo
 
 ## Streaming and its cache / Streaming e o cache
 
-Experimental. With `--streaming on`, Xtreme360 offers **Play over the network**. What the game reads stays on the console's hard drive, so each
+Experimental: **it may be slow, and may still freeze the console**, which you then turn off by its button. With `--streaming on`, Xtreme360 offers **Play over the network**. What the game reads stays on the console's hard drive, so each
 piece comes over the network only once. / Com `--streaming on`, o Xtreme360 oferece **Jogar pela rede**. O que o jogo lê fica no
 HD do console, e cada pedaço só vem pela rede uma vez.
 

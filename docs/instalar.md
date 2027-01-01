@@ -49,6 +49,8 @@ Um `.zip`, ou um `.bin` solto, não diz de que console é: ponha em `Roms/PS1`, 
 
 ## Jogar pela rede (streaming)
 
+**Experimental.** Pode ficar lento, e ainda pode travar o console: nesse caso, desligue pelo botão. Baixar o jogo não tem nenhum dos dois problemas.
+
 Vem **desligado**. Para ligar, inicie o servidor uma vez assim:
 
 ```

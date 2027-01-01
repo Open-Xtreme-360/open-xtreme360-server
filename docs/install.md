@@ -49,6 +49,8 @@ A `.zip`, or a loose `.bin`, doesn't tell its console: put it in `Roms/PS1`, `Ro
 
 ## Playing over the network (streaming)
 
+**Experimental.** It may be slow, and may still freeze the console: then turn it off by its button. Downloading the game has neither problem.
+
 It comes **turned off**. To turn it on, start the server once like this:
 
 ```
