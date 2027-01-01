@@ -37,3 +37,5 @@ the internet. / Só os jogos listados são compartilhados. A senha não é cifra
 projeto não tem nem sugere servidores.
 
 [The format, and a checker](https://msntsroot.github.io/xtreme360/server/) · Tests: `python3 tests/test_server.py` · GPL-3.0 or later
+
+Not affiliated with Microsoft; Xbox is its trademark. / Sem vínculo com a Microsoft; Xbox é marca dela.
