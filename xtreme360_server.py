@@ -31,7 +31,7 @@ FORMAT = "xtreme360-games-1"
 BLOCK = 4 * 1024 * 1024
 FILE_MAX = 0xFFFFFFFF  # the console's file system's
 NAME_MAX = 42
-GAMES_MAX, FILES_MAX = 2000, 20000  # what the console reads
+GAMES_MAX, FILES_MAX = 10000, 20000  # what the console reads
 LISTS = ".xtreme360"
 IMAGES = {".jpg", ".png"}
 PACKAGE_KINDS = {"00004000", "00005000", "00007000", "000D0000"}
@@ -72,6 +72,21 @@ def package_name(path):
     if header[:4] not in (b"CON ", b"LIVE", b"PIRS"):
         return None
     return header[0x411:0x511].decode("utf-16-be", "replace").split("\0")[0].strip() or path.name
+
+
+def title_id(main):
+    """An Xbox 360 game's, for its cover: from a package's folder, or from its program's header."""
+    if main.parent.name in PACKAGE_KINDS:
+        return main.parent.parent.name.upper()
+    with open(main, "rb") as file:
+        header = file.read(0x10000)
+    if header[:4] != b"XEX2" or len(header) < 0x18:
+        return None
+    for at in range(0x18, min(0x18 + 8 * int.from_bytes(header[0x14:0x18], "big"), len(header) - 7), 8):
+        key, value = (int.from_bytes(header[i:i + 4], "big") for i in (at, at + 4))
+        if key == 0x00040006 and value + 16 <= len(header):
+            return header[value + 12:value + 16].hex().upper()
+    return None
 
 
 def find_games(root):
@@ -141,7 +156,10 @@ class Shelf:
                                  for p, size, blocks in zip(paths, sizes, pool.map(blocks_of, files))]
                     write(listed, json.dumps({"block": BLOCK, "stamp": stamp, "files": described}))
                 keep.add(listed.name)
-                games.append({"id": game, "name": name[:60], "system": system, "size": sum(sizes), "files": f"{LISTS}/{listed.name}"})
+                shown = {"id": game, "name": name[:60], "system": system, "size": sum(sizes), "files": f"{LISTS}/{listed.name}", "path": paths[-1]}
+                if system == "Xbox 360" and (title := title_id(files[-1])):
+                    shown["title"] = title
+                games.append(shown)
                 shared[f"{LISTS}/{listed.name}"] = listed
                 shared.update(zip(paths, files))
                 self.publish(games, shared)
