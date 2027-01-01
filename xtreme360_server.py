@@ -7,6 +7,7 @@ The folder is laid out as the console's hard drive is:
     Games/<name>/default.xex                         a game in a folder
     Content/0000000000000000/<title>/<type>/<file>   a Games on Demand or Arcade package
     Roms/<system>/...                                another console's games
+    Covers/<title>.jpg                               your own images, by title ID or a ROM's name
 
 It writes games.json and .xtreme360/ there, so any other web server can share the same folder too.
 """
@@ -32,6 +33,7 @@ FILE_MAX = 0xFFFFFFFF  # the console's file system's
 NAME_MAX = 42
 GAMES_MAX, FILES_MAX = 2000, 20000  # what the console reads
 LISTS = ".xtreme360"
+IMAGES = {".jpg", ".png"}
 PACKAGE_KINDS = {"00004000", "00005000", "00007000", "000D0000"}
 ROMS = {"nes", "unf", "unif", "gb", "gbc", "dmg", "gba", "sfc", "smc", "md", "gen", "cue", "m3u", "chd", "pbp"}
 RESCAN_SECONDS = 30
@@ -116,7 +118,8 @@ class Shelf:
         """Lists the games, reading only those that are new or changed."""
         lists = self.root / LISTS
         lists.mkdir(exist_ok=True)
-        games, shared, keep = [], {"games.json": self.root / "games.json"}, set()
+        covers = {f"Covers/{f.name}": f for f in (self.root / "Covers").glob("*") if f.suffix in IMAGES and f.is_file()}
+        games, shared, keep = [], {"games.json": self.root / "games.json"} | covers, set()
         with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
             for name, system, files in find_games(self.root):
                 paths = [f.relative_to(self.root).as_posix() for f in files]
@@ -250,7 +253,7 @@ def own_address():
 
 def main():
     parser = argparse.ArgumentParser(description="Shares copies of your own games with your Xbox 360, for Xtreme360 to install.")
-    parser.add_argument("folder", type=Path, help="with Games, Content and Roms in it")
+    parser.add_argument("folder", type=Path, help="with Games, Content, Roms and Covers in it")
     parser.add_argument("--name", default="", help="what Xtreme360 shows (the folder's name)")
     parser.add_argument("--port", type=int, default=8360)
     parser.add_argument("--password", default=os.environ.get("XTREME360_PASSWORD", ""), help="asked of whoever connects")
@@ -259,7 +262,7 @@ def main():
     root = options.folder.resolve()
     if not root.is_dir():
         sys.exit(f"{root} isn't a folder")
-    for name in ("Games", "Content/0000000000000000", "Roms"):
+    for name in ("Games", "Content/0000000000000000", "Roms", "Covers"):
         (root / name).mkdir(parents=True, exist_ok=True)
     shelf = Shelf(root, options.name or root.name)
     if options.index_only:
@@ -270,6 +273,7 @@ def main():
     print(f"In Xtreme360, Downloads, press X and type {own_address()}:{options.port}", flush=True)
     if options.password:
         print("with any name and the password before it, as in me:password@" + f"{own_address()}:{options.port}", flush=True)
+    print(f"For covers, in Settings, General: {own_address()}:{options.port}/Covers", flush=True)
     shelf.refresh()
     try:
         server.serve_forever()

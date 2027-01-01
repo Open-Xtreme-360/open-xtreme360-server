@@ -13,6 +13,7 @@ Python 3.10 ou mais novo.*
    | `Games/<name>/default.xex` | Extracted games / Jogos em pasta |
    | `Content/0000000000000000/<title>/<type>/<file>` | GOD, XBLA |
    | `Roms/<system>/` | Games for emulators / Jogos para emuladores |
+   | `Covers/<title>.jpg` | Your own images, such as `45410830.jpg`, `45410830-wide.jpg` or `uCity.png` / Imagens suas |
 
    Names: up to 42 characters, no accents. / Nomes: até 42 caracteres, sem acentos.
 
@@ -23,6 +24,7 @@ Python 3.10 ou mais novo.*
    ```
 
 3. **In Xtreme360 / No Xtreme360:** Downloads, **X**, and the address it shows / e o endereço que aparecer.
+   Covers / Capas: Settings, General / Ajustes, Geral.
 
 | Option | |
 |---|---|

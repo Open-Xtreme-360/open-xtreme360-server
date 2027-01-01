@@ -33,6 +33,8 @@ class ServerTest(unittest.TestCase):
         self.put("Roms/PS1/Disc/all.m3u", b"a.cue\n")
         self.put("Roms/NES/b\xc3\xa9.nes".encode().decode("latin-1").encode("latin-1").decode(), b"NES")
         self.put("Roms/NES/good.nes", b"NES")
+        self.put("Covers/good.png", b"PNG")
+        self.put("Covers/notes.txt", b"no")
         self.put("secret.txt", b"no")
         self.shelf = server.Shelf(self.root, "Mine")
         self.assertEqual(self.shelf.scan(), 4)
@@ -89,7 +91,8 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(get(level, Range="bytes=4194304-"), (206, self.big[4194304:]))
         self.assertEqual(get(level, Range="bytes=5-9"), (206, self.big[5:10]))
         self.assertEqual(get(level, Range="bytes=99999999-")[0], 416)
-        for path in ("/secret.txt", "/../secret.txt", "/Games/%2e%2e/secret.txt", "/etc/passwd", "/", "/Games/Not%20a%20game/readme.txt"):
+        self.assertEqual(get("/Covers/good.png"), (200, b"PNG"))
+        for path in ("/secret.txt", "/Covers/notes.txt", "/../secret.txt", "/Games/%2e%2e/secret.txt", "/etc/passwd", "/", "/Games/Not%20a%20game/readme.txt"):
             self.assertEqual(get(path)[0], 404, path)
         connection.close()
         running.shutdown()
