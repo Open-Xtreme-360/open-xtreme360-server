@@ -49,7 +49,7 @@ never the `.iso`. Your file stays on the computer, with no second copy.
 archive. For `.7z` and `.rar`, install 7-Zip first (`winget install 7zip.7zip`) or, on Linux, `unar`.
 
 **A game of two discs:** put them all in a folder with the game's name. If one of them only installs data, as GTA V's disc 1 does, they
-become one game, and the data goes to its place on the hard drive. Those have to be downloaded: they don't play over the network.
+become one game, and the data goes to its place on the hard drive. Those have to be downloaded, as they don't play over the network, and need an Xtreme360 newer than 0.0.4.
 
 A `.zip`, or a loose `.bin`, doesn't tell its console: put it in `Roms/PS1`, `Roms/Mega Drive`…
 

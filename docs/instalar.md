@@ -49,7 +49,7 @@ pastas do jogo, nunca o `.iso`. O seu arquivo continua no computador, sem cópia
 compactado. Para `.7z` e `.rar`, instale antes o 7-Zip (`winget install 7zip.7zip`) ou, no Linux, o `unar`.
 
 **Jogo de dois discos:** ponha todos em uma pasta com o nome do jogo. Se um deles só instala dados, como o disco 1 do GTA V, tudo vira
-um jogo só, e os dados vão para o lugar certo do HD. Esses precisam ser baixados: não jogam pela rede.
+um jogo só, e os dados vão para o lugar certo do HD. Esses precisam ser baixados, pois não jogam pela rede, e pedem um Xtreme360 mais novo que o 0.0.4.
 
 Um `.zip`, ou um `.bin` solto, não diz de que console é: ponha em `Roms/PS1`, `Roms/Mega Drive`…
 
