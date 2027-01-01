@@ -1,7 +1,7 @@
 # Instalar o servidor de jogos
 
-O servidor fica no seu computador e mostra ao Xtreme360 as cópias dos **seus** jogos. No console você escolhe: **jogar pela
-rede**, sem baixar, ou **baixar**. Precisa do Python 3.10 ou mais novo e, para baixar o projeto, do Git.
+O servidor fica no seu computador e mostra ao Xtreme360 as cópias dos **seus** jogos. No console você **baixa** ou, se ligar
+isso no servidor, **joga pela rede**, sem baixar. Precisa do Python 3.10 ou mais novo e, para baixar o projeto, do Git.
 
 ## Windows (PowerShell)
 
@@ -47,12 +47,23 @@ pastas do jogo, nunca o `.iso`. O seu arquivo continua no computador, sem cópia
 
 Um `.zip`, ou um `.bin` solto, não diz de que console é: ponha em `Roms/PS1`, `Roms/Mega Drive`…
 
+## Jogar pela rede (streaming)
+
+Vem **desligado**. Para ligar, inicie o servidor uma vez assim:
+
+```
+python xtreme360_server.py --streaming on
+```
+
+Ele guarda a escolha, e `--streaming off` desliga. O Xtreme360 só mostra **Jogar pela rede** quando o servidor permite. Vale para
+jogos de Xbox 360.
+
 ## No Xtreme360
 
 **Ajustes, Geral, Servidores de jogos, Adicionar servidor**, e digite o endereço que o servidor mostrou, como `192.168.0.10:8360`. Os
 jogos aparecem apagados na aba **Jogos**. Aperte **A** em um deles:
 
-- **Jogar pela rede** abre sem baixar antes. O que o jogo lê fica guardado no HD do console, e o resto chega enquanto você joga:
+- **Jogar pela rede**, se estiver ligado, abre sem baixar antes. O que o jogo lê fica guardado no HD do console, e o resto chega enquanto você joga:
   os carregamentos ficam rápidos a partir da segunda vez. Na primeira, prefira o cabo. Salvar funciona como sempre, e o espaço é
   liberado sozinho quando outro jogo precisar.
 - **Baixar** instala no console.
@@ -77,6 +88,7 @@ Rode na pasta do servidor, depois de ter escolhido a pasta dos jogos uma vez.
 
 ## Se não aparecer
 
+- **Falta "Jogar pela rede":** ligue com `--streaming on`, reinicie o servidor e abra a aba **Jogos** de novo.
 - **Sem resposta:** o console e o computador estão na mesma rede? O firewall deixa a porta 8360?
 - **Um jogo não está na lista:** o servidor diz o motivo na tela dele. Um `.iso` grande e novo leva alguns segundos para ser lido.
 - **Porta ocupada:** `--port 8361`. **Com senha:** `--password 1234`.

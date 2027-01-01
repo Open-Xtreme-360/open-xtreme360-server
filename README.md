@@ -30,7 +30,33 @@ Python 3.10 ou mais novo.*
 |---|---|
 | `--password 1234` | Asked of whoever connects / Pedida a quem se conecta |
 | `--name "My shelf"` | What the launcher shows / O nome no launcher |
+| `--streaming on` | Xbox 360 games can be played over the network; off at first, and remembered / Jogos de Xbox 360 podem ser jogados pela rede; vem desligado, e a escolha fica guardada |
 | `--index-only` | Only writes the lists, for another web server / Só grava as listas, para outro servidor web |
+
+## Streaming and its cache / Streaming e o cache
+
+With `--streaming on`, Xtreme360 offers **Play over the network**. What the game reads stays on the console's hard drive, so each
+piece comes over the network only once. / Com `--streaming on`, o Xtreme360 oferece **Jogar pela rede**. O que o jogo lê fica no
+HD do console, e cada pedaço só vem pela rede uma vez.
+
+```mermaid
+flowchart TD
+    read["The game reads a piece<br/>O jogo lê um pedaço"] --> kept{"On the hard drive?<br/>Está no HD?"}
+    kept -- "yes / sim" --> good{"Intact?<br/>Está íntegro?"}
+    good -- "yes / sim" --> game["Goes to the game, at the drive's speed<br/>Vai para o jogo, na velocidade do HD"]
+    good -- "no / não" --> server["Comes from this server<br/>Vem deste servidor"]
+    kept -- "no / não" --> server
+    server --> first["Goes to the game<br/>Vai para o jogo"]
+    server --> save["Stays on the hard drive<br/>Fica no HD"]
+    quiet["Nothing read for half a second<br/>Meio segundo sem leituras"] --> rest["The next missing piece is brought<br/>Busca o próximo pedaço que falta"]
+    rest --> server
+```
+
+- **The first time / Na primeira vez:** it depends on your network, and a cable is best. / Depende da sua rede, e o cabo é melhor.
+- **From then on / Depois:** what's kept loads from the hard drive. This server still has to be on for the game to open. / O que foi
+  guardado carrega do HD. Este servidor ainda precisa estar ligado para o jogo abrir.
+- **Space / Espaço:** 2 GB stay free; when it's short, the games opened longest ago leave the cache. / Ficam 2 GB livres; se
+  faltar espaço, saem do cache os jogos abertos há mais tempo.
 
 It shares only the games it lists, and nothing else in the folder. At home, the password isn't encrypted: don't open this to
 the internet. / Só os jogos listados são compartilhados. A senha não é cifrada: não abra isto para a internet.

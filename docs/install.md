@@ -1,7 +1,7 @@
 # Installing the games server
 
-The server runs on your computer and shows Xtreme360 the copies of **your own** games. On the console you choose: **play over the
-network**, with nothing downloaded, or **download**. It needs Python 3.10 or later, and Git to get the project.
+The server runs on your computer and shows Xtreme360 the copies of **your own** games. On the console you **download**
+them or, if you turn it on here, **play over the network**, with nothing downloaded. It needs Python 3.10 or later, and Git to get the project.
 
 ## Windows (PowerShell)
 
@@ -47,12 +47,23 @@ never the `.iso`. Your file stays on the computer, with no second copy.
 
 A `.zip`, or a loose `.bin`, doesn't tell its console: put it in `Roms/PS1`, `Roms/Mega Drive`…
 
+## Playing over the network (streaming)
+
+It comes **turned off**. To turn it on, start the server once like this:
+
+```
+python xtreme360_server.py --streaming on
+```
+
+It remembers the choice, and `--streaming off` turns it off. Xtreme360 shows **Play over the network** only when the server allows
+it. It's for Xbox 360 games.
+
 ## In Xtreme360
 
 **Settings, General, Game servers, Add server**, and type the address the server showed, such as `192.168.0.10:8360`. The games show
 dimmed in **Games**. Press **A** on one:
 
-- **Play over the network** opens it with no download first. What the game reads stays on the console's hard drive, and the rest
+- **Play over the network**, if it's on, opens it with no download first. What the game reads stays on the console's hard drive, and the rest
   comes while you play, so loading is fast from the second time on. For the first, a cable is best. Saving works as always, and
   the space is given back by itself when another game needs it.
 - **Download** installs it on the console.
@@ -77,6 +88,7 @@ Run it in the server's folder, after choosing the games' folder once.
 
 ## If something doesn't show
 
+- **No "Play over the network":** turn it on with `--streaming on`, restart the server and open **Games** again.
 - **No answer:** are the console and the computer on the same network? Does the firewall let port 8360 through?
 - **A game isn't listed:** the server says why on its own screen. A big new `.iso` takes some seconds to be read.
 - **The port is taken:** `--port 8361`. **With a password:** `--password 1234`.

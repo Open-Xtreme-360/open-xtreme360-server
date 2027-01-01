@@ -165,6 +165,13 @@ class ServerTest(unittest.TestCase):
             self.assertIn("0 games", done.stdout)
         self.assertTrue((wanted / "Content" / "0000000000000000").is_dir() and (wanted / "Roms").is_dir())
 
+    def test_streaming_is_off_until_turned_on(self):
+        place = {**os.environ, "XDG_CONFIG_HOME": str(self.root / "config"), "APPDATA": str(self.root / "config")}
+        wanted = self.root / "another"
+        for arguments, on in (([str(wanted)], False), (["--streaming", "on"], True), ([], True), ([str(wanted)], True), (["--streaming", "off"], False), ([], False)):
+            subprocess.run([sys.executable, str(Path(server.__file__)), "--index-only", *arguments], env=place, stdin=subprocess.DEVNULL, capture_output=True, check=True)
+            self.assertIs(json.loads((wanted / "games.json").read_text("utf-8"))["streaming"], on, arguments)
+
     def test_serves(self):
         running = http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.handler(self.shelf, "1234"))
         threading.Thread(target=running.serve_forever, daemon=True).start()

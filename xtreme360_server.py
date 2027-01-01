@@ -302,9 +302,10 @@ def write(path, text):
 
 
 class Shelf:
-    def __init__(self, root, name, only_whole=False):
+    def __init__(self, root, name, only_whole=False, streaming=False):
         self.root, self.name = root, name
         self.only_whole = only_whole  # for another web server, which only has what's in the folder
+        self.streaming = streaming  # whether the console offers to play from here
         self.shared = {}  # what may be asked for, by its address
         self.skipped = {}
         self.scanned = float("-inf")
@@ -377,7 +378,7 @@ class Shelf:
         return shown
 
     def publish(self, games, shared):
-        write(self.root / "games.json", json.dumps({"format": FORMAT, "name": self.name, "games": games}, ensure_ascii=False, indent="\t"))
+        write(self.root / "games.json", json.dumps({"format": FORMAT, "name": self.name, "streaming": self.streaming, "games": games}, ensure_ascii=False, indent="\t"))
         self.shared = dict(shared)
 
     def refresh(self):
@@ -486,14 +487,39 @@ def remembered():
     return Path(home or Path.home() / ".config") / "xtreme360" / "server.json"
 
 
+def recall():
+    """What was chosen before."""
+    try:
+        known = json.loads(remembered().read_text("utf-8"))
+    except (OSError, ValueError):
+        known = None
+    return known if isinstance(known, dict) else {}
+
+
+def remember(**chosen):
+    note = remembered()
+    known = recall()
+    if known | chosen != known:
+        note.parent.mkdir(parents=True, exist_ok=True)
+        write(note, json.dumps(known | chosen, ensure_ascii=False))
+
+
+def choose_streaming(given):
+    """Off until it's turned on."""
+    if not given:
+        return recall().get("streaming") is True
+    try:
+        remember(streaming=given == "on")
+    except OSError:
+        pass  # it's for this time only
+    return given == "on"
+
+
 def choose_folder(given):
     """The one that was given, the one from the last time, or the one that's typed now."""
-    note = remembered()
     if not given:
-        try:
-            return Path(json.loads(note.read_text("utf-8"))["folder"])
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
+        if isinstance(known := recall().get("folder"), str):
+            return Path(known)
         usual = Path.home() / "Xtreme360"
         if not sys.stdin.isatty():
             sys.exit("say which folder: xtreme360_server.py <folder>")
@@ -501,8 +527,7 @@ def choose_folder(given):
     folder = Path(given).expanduser().resolve()
     try:
         folder.mkdir(exist_ok=True)
-        note.parent.mkdir(parents=True, exist_ok=True)
-        write(note, json.dumps({"folder": str(folder)}, ensure_ascii=False))
+        remember(folder=str(folder))
     except OSError as error:
         if not folder.is_dir():
             sys.exit(f"{folder} can't be used: {error.strerror}")
@@ -515,6 +540,7 @@ def main():
     parser.add_argument("--name", default="", help="what Xtreme360 shows (the folder's name)")
     parser.add_argument("--port", type=int, default=8360)
     parser.add_argument("--password", default=os.environ.get("XTREME360_PASSWORD", ""), help="asked of whoever connects")
+    parser.add_argument("--streaming", choices=("on", "off"), help="lets Xbox 360 games be played over the network, without downloading them; off at first, and remembered")
     parser.add_argument("--index-only", action="store_true", help="write the lists for another web server to share")
     options = parser.parse_args()
     root = choose_folder(options.folder)
@@ -523,7 +549,7 @@ def main():
             (root / name).mkdir(parents=True, exist_ok=True)
     except OSError as error:
         sys.exit(f"{root} can't be used: {error.strerror}")
-    shelf = Shelf(root, options.name or root.name, options.index_only)
+    shelf = Shelf(root, options.name or root.name, options.index_only, choose_streaming(options.streaming))
     if options.index_only:
         print(f"{shelf.scan()} games in {root / 'games.json'}")
         return
@@ -533,6 +559,7 @@ def main():
         sys.exit(f"port {options.port} can't be used, perhaps the server is already running: {error.strerror}")
     server.daemon_threads = True
     print(f"Folder / Pasta: {root}", flush=True)
+    print("Streaming: on" if shelf.streaming else "Streaming: off (--streaming on)", flush=True)
     print(f"In Xtreme360, Settings, General, Game servers, type {own_address()}:{options.port}", flush=True)
     if options.password:
         print("with any name and the password before it, as in me:password@" + f"{own_address()}:{options.port}", flush=True)
