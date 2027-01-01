@@ -23,8 +23,8 @@ Python 3.10 ou mais novo.*
    python3 xtreme360_server.py my-games
    ```
 
-3. **In Xtreme360 / No Xtreme360:** Downloads, **X**, and the address it shows / e o endereço que aparecer.
-   Covers / Capas: Settings, General / Ajustes, Geral.
+3. **In Xtreme360 / No Xtreme360:** Settings, General, Add server / Ajustes, Geral, Adicionar servidor.
+   Type the address it shows / Digite o endereço que aparecer. Covers go there too / As capas também ficam ali.
 
 | Option | |
 |---|---|
