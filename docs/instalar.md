@@ -52,8 +52,9 @@ Um `.zip`, ou um `.bin` solto, não diz de que console é: ponha em `Roms/PS1`, 
 **Ajustes, Geral, Servidores de jogos, Adicionar servidor**, e digite o endereço que o servidor mostrou, como `192.168.0.10:8360`. Os
 jogos aparecem apagados na aba **Jogos**. Aperte **A** em um deles:
 
-- **Jogar pela rede** abre na hora, direto do computador. Use cabo: no Wi-Fi as telas de carregamento demoram mais. O computador
-  precisa ficar ligado, e salvar funciona como sempre.
+- **Jogar pela rede** abre sem baixar antes. O que o jogo lê fica guardado no HD do console, e o resto chega enquanto você joga:
+  os carregamentos ficam rápidos a partir da segunda vez. Na primeira, prefira o cabo. Salvar funciona como sempre, e o espaço é
+  liberado sozinho quando outro jogo precisar.
 - **Baixar** instala no console.
 - Em jogos de outros consoles, **Jogar** baixa para a pasta certa e abre.
 

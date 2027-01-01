@@ -52,8 +52,9 @@ A `.zip`, or a loose `.bin`, doesn't tell its console: put it in `Roms/PS1`, `Ro
 **Settings, General, Game servers, Add server**, and type the address the server showed, such as `192.168.0.10:8360`. The games show
 dimmed in **Games**. Press **A** on one:
 
-- **Play over the network** opens it at once, straight from the computer. Use a cable: over Wi-Fi the loading screens take longer.
-  The computer has to stay on, and saving works as always.
+- **Play over the network** opens it with no download first. What the game reads stays on the console's hard drive, and the rest
+  comes while you play, so loading is fast from the second time on. For the first, a cable is best. Saving works as always, and
+  the space is given back by itself when another game needs it.
 - **Download** installs it on the console.
 - For other consoles' games, **Play** downloads to the right folder and opens it.
 
