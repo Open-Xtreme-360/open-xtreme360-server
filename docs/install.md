@@ -37,13 +37,19 @@ With a firewall, open the port: `sudo ufw allow 8360/tcp` on Ubuntu, `sudo firew
 
 | Where | What to put there |
 |---|---|
-| `Games` | The game's `.iso`, just as it is, or the folder with its `default.xex` |
+| `Games` | The game's `.iso`, just as it is, the folder with its `default.xex`, a `.zip`, `.7z` or `.rar` with either, or GOD and XBLA files |
 | `Roms` | Other consoles' games, loose. The server tells the system by the file: `.gba`, `.sfc`, `.nes`… |
 | `Content/0000000000000000` | GOD and XBLA games |
 | `Covers` | Your images, with the game's code: `45410830.jpg`, `45410830-wide.jpg` |
 
 **An `.iso` needs no extracting.** The server reads inside it and hands over the files; only the game's folders reach the console,
 never the `.iso`. Your file stays on the computer, with no second copy.
+
+**Archives are unpacked by themselves**, also those in parts, to the `Unpacked` folder beside them. After that you can delete the
+archive. For `.7z` and `.rar`, install 7-Zip first (`winget install 7zip.7zip`) or, on Linux, `unar`.
+
+**A game of two discs:** put them all in a folder with the game's name. If one of them only installs data, as GTA V's disc 1 does, they
+become one game, and the data goes to its place on the hard drive. Those have to be downloaded: they don't play over the network.
 
 A `.zip`, or a loose `.bin`, doesn't tell its console: put it in `Roms/PS1`, `Roms/Mega Drive`…
 
@@ -92,5 +98,6 @@ Run it in the server's folder, after choosing the games' folder once.
 
 - **No "Play over the network":** turn it on with `--streaming on`, restart the server and open **Games** again.
 - **No answer:** are the console and the computer on the same network? Does the firewall let port 8360 through?
-- **A game isn't listed:** the server says why on its own screen. A big new `.iso` takes some seconds to be read.
+- **A game isn't listed:** the server says why on its own screen. A big new `.iso` takes some seconds to be read, and an
+  archive some minutes.
 - **The port is taken:** `--port 8361`. **With a password:** `--password 1234`.

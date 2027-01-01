@@ -6,11 +6,12 @@ The folder is laid out as the console's hard drive is:
 
     Games/<name>.iso                                 a disc's image, shared as the folder that's inside it
     Games/<name>/default.xex                         a game in a folder
+    Games/<name>.zip, .7z, .rar                      any of these, unpacked beside it, in Unpacked/; also one in parts
     Content/0000000000000000/<title>/<type>/<file>   a Games on Demand or Arcade package
     Roms/                                            other consoles' games, in a folder for each system or not
     Covers/<title>.jpg                               your own images, by title ID or a ROM's name
 
-It writes games.json and .xtreme360/ there, and changes nothing else. With --index-only any other web server can share the
+It writes games.json, .xtreme360/ and what it unpacks there, and changes nothing else. With --index-only any other web server can share the
 same folder, but for what isn't there as the console wants it: images, and ROMs out of place.
 """
 import argparse
@@ -22,13 +23,17 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
 import unicodedata
 import urllib.parse
+import zipfile
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
@@ -41,6 +46,13 @@ GAMES_MAX, FILES_MAX = 10000, 20000  # what the console reads
 LISTS = ".xtreme360"
 IMAGES = {".jpg", ".png"}
 PACKAGE_KINDS = {"00004000", "00005000", "00007000", "000D0000"}
+ADD_ON = "00000002"  # and what some discs install for another to play
+UNPACKED = "Unpacked"
+DISC_FOLDER = re.compile(r"(dvd|cd|dis[ck])[ ._-]*\d+", re.I)
+# An archive's name, whole or in parts: .zip, .7z.001, .part01.rar, or .rar with .r00 and on.
+ARCHIVE = re.compile(r"(.+?)(?:\.part(\d+))?\.(?:(zip|7z|rar)(?:\.(\d{3}))?|[r-z]\d\d)", re.I)
+COPYING_SECONDS = 10  # since it last changed, before it's taken as whole
+SPARE_BYTES = 1024 ** 3  # left free on this computer
 # Each system's folder, and its games' extensions.
 SYSTEMS = {"NES": "nes unf unif", "GB": "gb dmg", "GBC": "gbc", "GBA": "gba", "SNES": "sfc smc", "Mega Drive": "md gen",
            "PS1": "cue m3u chd pbp"}
@@ -120,6 +132,8 @@ def disc_files(image):
                 continue
             seen.add(sector)
             table = read(base + sector * SECTOR, size)
+            if len(table) < size:
+                return None
             places, been = [0], set()
             while places:
                 at = places.pop()
@@ -178,13 +192,14 @@ def renamed(path, names):
     return Part(path, text=text.encode())
 
 
-def package_name(path):
-    """As its maker wrote it in the package's header, which is where the console reads it from."""
+def read_package(path):
+    """Its name as its maker wrote it, its kind and its title, from its header, which is where the console reads them from."""
     with open(path, "rb") as file:
         header = file.read(0x511)
     if header[:4] not in (b"CON ", b"LIVE", b"PIRS"):
         return None
-    return header[0x411:0x511].decode("utf-16-be", "replace").split("\0")[0].strip() or path.name
+    name = header[0x411:0x511].decode("utf-16-be", "replace").split("\0")[0].strip() or path.name
+    return name, header[0x344:0x348].hex().upper(), header[0x360:0x364].hex().upper()
 
 
 def title_id(path, main):
@@ -206,6 +221,96 @@ def folders_in(folder):
     return sorted(f for f in folder.iterdir() if f.is_dir() and not f.name.startswith("."))
 
 
+class Disc(NamedTuple):
+    """A copy of one: an image, or a folder with what was in it."""
+    folder: Path  # that one, or the one the image is in
+    image: Path | None
+    files: list  # each file's path in the disc, and where it is here
+    main: tuple  # its program, which isn't among those
+    title: str | None
+
+    def add_ons(self):
+        """What it has for the hard drive, by where that goes."""
+        found = {}
+        for path, part in self.files:
+            parts = path.split("/")
+            if len(parts) == 5 and parts[0].lower() == "content" and parts[1] == "0" * 16 and parts[3] == ADD_ON:
+                found["/".join(["Content", parts[1], parts[2].upper(), *parts[3:]])] = part
+        return found
+
+    def installs(self):
+        """Whether it's only there to install what another disc plays: most of it is for the hard drive."""
+        add_ons = self.add_ons()
+        return bool(add_ons) and 2 * sum(part.length() for part in add_ons.values()) > sum(part.length() for _, part in self.files)
+
+
+class Found(NamedTuple):
+    """What's in Games, before any of it is read."""
+    folders: list  # with a default.xex, each with that
+    images: list
+    packages: list  # what may be one
+    archives: dict  # each one's first part, with all of them
+
+
+def look_in(games):
+    def with_program(folder, levels=6):
+        for inner in folders_in(folder):
+            main = next((f for f in inner.iterdir() if f.name.lower() == "default.xex"), None)
+            if main:
+                yield inner, main
+            elif levels:
+                yield from with_program(inner, levels - 1)
+
+    folders = list(with_program(games))
+    inside = {folder for folder, _ in folders}
+    every = files_under(games)
+    # A game's own files are its own, whatever they're called.
+    loose = [f for f in every if inside.isdisjoint(f.parents)]
+    parts = {}
+    for file in loose:
+        if named := ARCHIVE.fullmatch(file.name):
+            stem, part, kind, number = named.groups()
+            first = bool(kind) and int(part or 1) == 1 and int(number or 1) == 1
+            parts.setdefault((file.parent, stem.lower()), []).append((not first, file))
+    archives = {min(files)[1]: [file for _, file in files] for files in parts.values() if not min(files)[0]}
+    packages = [f for f in loose if not f.suffix and not any(parent.suffix == ".data" for parent in f.parents)]
+    return Found(folders, [f for f in every if f.suffix.lower() == ".iso"], packages, archives)
+
+
+def place_of(folder, games):
+    """The folder that says which game is in this one, and a name for when that has other games too."""
+    disc, own = "", ""
+    while folder != games:
+        if DISC_FOLDER.fullmatch(folder.name):
+            disc = f" {folder.name}{disc}"
+            folder = folder.parent
+        elif folder.parent.name == UNPACKED and folder.parent.parent != games:
+            own = own or folder.name
+            folder = folder.parent.parent
+        else:
+            break
+    return folder, ((own or (folder.name if folder != games else "")) + disc).strip()
+
+
+def find_discs(games, found, skip):
+    for folder, main in found.folders:
+        files = [(f.relative_to(folder).as_posix(), Part(f)) for f in files_under(folder) if f != main]
+        yield Disc(folder, None, files, ("default.xex", Part(main)), title_id("", Part(main)))
+    for image in found.images:
+        try:
+            inside = disc_files(image)
+            # In the disc's order, which is the quickest to read.
+            files = [(path, Part(image, start, size)) for path, start, size in sorted(inside or (), key=lambda one: one[1])]
+            main = next((file for file in files if file[0].lower() == "default.xex"), None)
+            if not main:
+                skip(image.name, "it isn't a whole image of an Xbox 360 game")
+                continue
+            files.remove(main)
+            yield Disc(image.parent, image, files, ("default.xex", main[1]), title_id("", main[1]))
+        except OSError as error:
+            skip(image.name, error.strerror)
+
+
 def find_games(root, skip):
     """Each game as its name, its system and its files: what each is called on the console and where it is here, with the one
     that makes it show last. skip is told the name and the reason of what can't be shared."""
@@ -217,40 +322,101 @@ def find_games(root, skip):
         return f"Games/{name}/"
 
     games = root / "Games"
-    for folder in folders_in(games):
-        main = next((f for f in folder.iterdir() if f.name.lower() == "default.xex"), None)
-        if main:
-            to = games_folder(folder.name)
-            files = [(to + f.relative_to(folder).as_posix(), Part(f)) for f in files_under(folder) if f != main]
-            yield folder.name, "Xbox 360", files + [(to + "default.xex", Part(main))]
-    images = [f for f in files_under(games) if f.suffix.lower() == ".iso"]
-    for image in images:
-        # One in a folder of its own is often called just "game.iso".
-        alone = image.parent != games and sum(one.parent == image.parent for one in images) == 1
-        name = image.parent.name if alone else image.stem
-        if (games / name / "default.xex").is_file():
+    found = look_in(games)
+    discs = list(find_discs(games, found, skip))
+    installers, played = {}, set()
+    for disc in discs:
+        if disc.title and disc.installs():
+            installers.setdefault(disc.title, []).append(disc)
+        else:
+            played.add(disc.title)
+    # One that only installs is part of its game, if the disc that plays is here too.
+    alone = [disc for disc in discs if disc.title in played and disc in installers.get(disc.title, ())]
+    discs = [disc for disc in discs if disc not in alone]
+    beside = Counter(image.parent for image in found.images)
+    places = Counter(place_of(folder, games)[0] for folder in [folder for folder, _ in found.folders] + [image.parent for image in found.images])
+    places.subtract(place_of(disc.folder, games)[0] for disc in alone)
+    for disc in discs:
+        place, own = place_of(disc.folder, games)
+        # An image in a folder of its own is often called just "game.iso".
+        if place != games and places[place] == 1:
+            name = place.name
+        else:
+            name = own if not disc.image or (place != games and beside[disc.folder] == 1) else disc.image.stem
+        if disc.image and (games / name / "default.xex").is_file():
             continue  # it was extracted
-        try:
-            inside = disc_files(image)
-        except OSError as error:
-            skip(image.name, error.strerror)
-            continue
-        main = next((file for file in inside or () if file[0].lower() == "default.xex"), None)
-        if not main:
-            skip(image.name, "it isn't a whole image of an Xbox 360 game")
-            continue
+        add_ons = {to: part for other in installers.get(disc.title, ()) if other in alone for to, part in other.add_ons().items()}
         to = games_folder(name)
-        # In the disc's order, which is the quickest to read.
-        files = [(to + file, Part(image, start, size)) for file, start, size in sorted(inside, key=lambda one: one[1]) if file != main[0]]
-        yield name, "Xbox 360", files + [(to + "default.xex", Part(image, main[1], main[2]))]
-    content = root / "Content" / "0000000000000000"
-    for package in sorted(content.glob("*/*/*")):
-        if package.is_file() and package.parent.name in PACKAGE_KINDS:
-            name = package_name(package)
-            if name:
-                files = files_under(package.with_name(package.name + ".data")) + [package]
-                yield name, "Xbox 360", [(f.relative_to(root).as_posix(), Part(f)) for f in files]
+        yield name, "Xbox 360", [*add_ons.items(), *((to + path, part) for path, part in disc.files), (to + disc.main[0], disc.main[1])]
+    here = set()
+    for package in sorted((root / "Content" / "0000000000000000").glob("*/*/*")) + found.packages:
+        if not package.is_file() or (package not in found.packages and package.parent.name not in PACKAGE_KINDS):
+            continue
+        read = read_package(package)
+        if not read:
+            continue
+        name, kind, title = read
+        folder = package.parent.relative_to(root).as_posix()
+        if package in found.packages:
+            if kind not in PACKAGE_KINDS:
+                skip(package.name, f"{name} is an add-on or an update, not a game")
+                continue
+            folder = f"Content/0000000000000000/{title}/{kind}"
+        if f"{folder}/{package.name}".lower() in here:
+            continue
+        here.add(f"{folder}/{package.name}".lower())
+        files = files_under(package.with_name(package.name + ".data")) + [package]
+        yield name, "Xbox 360", [(f"{folder}/{f.relative_to(package.parent).as_posix()}", Part(f)) for f in files]
     yield from find_roms(root / "Roms")
+
+
+def seven_zip():
+    usual = Path(os.environ.get("ProgramFiles", "")) / "7-Zip" / "7z.exe"
+    return next(filter(None, map(shutil.which, ("7zz", "7z", "7za"))), str(usual) if os.name == "nt" and usual.is_file() else None)
+
+
+def run(*command):
+    """What it printed, or nothing if it failed. It's never let ask for a password."""
+    done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
+
+
+class CantUnpack(Exception):
+    def __init__(self, why="it's damaged, has a password, or a part of it is missing"):
+        super().__init__(why)
+
+
+def unpack(archive, folder):
+    """All that's in it, checked as it's unpacked."""
+    def room_for(size):
+        if size + SPARE_BYTES > shutil.disk_usage(folder).free:
+            raise CantUnpack(f"it needs {size / 1e9:.1f} GB free to be unpacked")
+
+    if archive.suffix.lower() == ".zip":
+        try:
+            with zipfile.ZipFile(archive) as file:
+                room_for(sum(one.file_size for one in file.infolist()))
+                return file.extractall(folder)
+        except (zipfile.BadZipFile, NotImplementedError, RuntimeError):
+            pass  # in parts, of a newer kind, or with a password
+    if seven := seven_zip():
+        listed = run(seven, "l", "-slt", "-pnone", "--", str(archive))
+        if listed is not None:
+            room_for(sum(map(int, re.findall(r"^Size = (\d+)", listed.partition("\n----------")[2], re.M))))
+            if run(seven, "x", "-y", "-pnone", f"-o{folder}", "--", str(archive)) is None:
+                raise CantUnpack
+            return
+    unar = shutil.which("unar")
+    if unar and shutil.which("unar") and shutil.which("lsar"):
+        listed = run("lsar", "-j", "-p", "none", str(archive))
+        if listed is not None:
+            room_for(sum(map(int, re.findall(r'"XADFileSize": (\d+)', listed))))
+            if run("unar", "-q", "-D", "-f", "-p", "none", "-o", str(folder), str(archive)) is None:
+                raise CantUnpack
+            return
+    if unar:
+        raise CantUnpack
+    raise CantUnpack(f"it takes {'unar' if seven else '7-Zip or unar'} to open it, which isn't here; or it's damaged, or has a password")
 
 
 def find_roms(folder):
@@ -308,11 +474,78 @@ class Shelf:
         self.streaming = streaming  # whether the console offers to play from here
         self.shared = {}  # what may be asked for, by its address
         self.skipped = {}
+        self.failed = {}  # each archive that couldn't be unpacked, as it was then, and why
         self.scanned = float("-inf")
         self.busy = threading.Lock()
 
     def scan(self):
-        """Lists the games, reading only those that are new or changed."""
+        """Lists the games, then unpacks what's still in archives, one at a time, and lists them again."""
+        count = self.list_games()
+        while self.unpack_next():
+            count = self.list_games()
+        return count
+
+    def unpack_next(self):
+        """Whether there was one to unpack, and it was."""
+        found = look_in(self.root / "Games")
+        there = [folder for folder, _ in found.folders] + found.images + found.packages + list(found.archives)
+        tools = seven_zip(), shutil.which("unar")
+        skipped = {}
+        for archive, parts in found.archives.items():
+            stem = ARCHIVE.fullmatch(archive.name)[1]
+            into = archive.parent / UNPACKED / stem
+            # Here already, or unpacked by hand beside it.
+            if any(into in one.parents or one == into or one in (archive.with_name(stem), archive.with_name(stem + ".iso")) for one in there):
+                continue
+            state = None
+            try:
+                stats = [part.stat() for part in parts]
+                state = tools, sorted((part.name, stat.st_size, stat.st_mtime_ns) for part, stat in zip(parts, stats))
+                if UNPACKED not in archive.parts and 0 <= time.time() - max(stat.st_mtime for stat in stats) < COPYING_SECONDS:
+                    skipped[archive.name] = "it may still be being copied; it's looked at again the next time"
+                    continue
+                if self.failed.get(archive, (None,))[0] != state:
+                    print(f"  unpacking {archive.name}", flush=True)
+                    self.unpack_into(archive, into)
+                    print(f"  unpacked {archive.name}, which can be deleted now", flush=True)
+                    return True
+            except (OSError, CantUnpack) as error:
+                self.failed[archive] = state, getattr(error, "strerror", None) or str(error)
+            skipped[archive.name] = self.failed[archive][1]
+        self.say_skipped({name: why for name, why in self.skipped.items() if not ARCHIVE.fullmatch(name)} | skipped)
+        return False
+
+    def unpack_into(self, archive, into):
+        """Whole or not at all, and only if there's a game in it."""
+        if into.exists():
+            raise CantUnpack(f"{into.relative_to(self.root)} is already there, with no game in it")
+        new = self.root / LISTS / "unpacking"
+        shutil.rmtree(new, ignore_errors=True)
+        new.mkdir(parents=True)
+        try:
+            unpack(archive, new)
+            # A link could point at anything in this computer.
+            for where, folders, files in os.walk(new):
+                for one in (Path(where, name) for name in folders + files):
+                    if one.is_symlink():
+                        one.unlink()
+            found = look_in(new)
+            if not (found.folders or found.images or found.archives or any(map(read_package, found.packages)) or (new / "default.xex").is_file()):
+                raise CantUnpack("there's no Xbox 360 game in it")
+            inside = list(new.iterdir())
+            into.parent.mkdir(exist_ok=True)
+            (inside[0] if len(inside) == 1 and inside[0].is_dir() else new).rename(into)
+        finally:
+            shutil.rmtree(new, ignore_errors=True)
+
+    def say_skipped(self, skipped):
+        for name, why in skipped.items():
+            if self.skipped.get(name) != why:
+                print(f"  skipped {name}: {why}", flush=True)
+        self.skipped = skipped
+
+    def list_games(self):
+        """Reads only those that are new or changed."""
         lists = self.root / LISTS
         lists.mkdir(exist_ok=True)
         covers = {f"Covers/{f.name}": Part(f) for f in (self.root / "Covers").glob("*") if f.suffix in IMAGES and f.is_file()}
@@ -339,10 +572,8 @@ class Shelf:
             if old.name not in keep:
                 old.unlink()
         self.publish(games, shared)
-        for name, why in skipped.items():
-            if self.skipped.get(name) != why:
-                print(f"  skipped {name}: {why}", flush=True)
-        self.skipped = skipped
+        # An archive's reason stays until it's looked at again.
+        self.say_skipped({name: why for name, why in self.skipped.items() if ARCHIVE.fullmatch(name)} | skipped)
         self.scanned = time.monotonic()
         return len(games)
 
@@ -375,6 +606,8 @@ class Shelf:
         shown = {"id": game, "name": name[:60], "system": system, "size": sum(sizes), "files": f"{LISTS}/{listed.name}", "path": main}
         if system == "Xbox 360" and (title := title_id(*files[-1])):
             shown["title"] = title
+        if main.startswith("Games/") and any(path.startswith("Content/") for path, _ in files):
+            shown["streaming"] = False  # the console looks for those on its hard drive
         return shown
 
     def publish(self, games, shared):

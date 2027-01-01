@@ -1,10 +1,10 @@
 # Xtreme360 Server
 
 Shares copies of your own games from your computer, for [Xtreme360](https://github.com/Open-Xtreme-360/open-xtreme360) to
-install on your Xbox 360 or, if you turn it on, play over the network. One file, and nothing to install but Python 3.10 or later.
+install on your Xbox 360 or, if you turn it on, play over the network. One file, and nothing to install but Python 3.10 or later (and [7-Zip](https://7-zip.org) or `unar` for `.7z` and `.rar`).
 
 *Compartilha cópias dos seus próprios jogos, para o Xtreme360 instalar no seu Xbox 360 ou, se você ligar,
-jogar pela rede. Um arquivo só, e você só precisa do Python 3.10 ou mais novo.*
+jogar pela rede. Um arquivo só, e você só precisa do Python 3.10 ou mais novo (e do 7-Zip ou `unar` para `.7z` e `.rar`).*
 
 **[Step by step guide](docs/install.md) · [Guia passo a passo](docs/instalar.md)** (Windows, Linux)
 
@@ -12,7 +12,7 @@ jogar pela rede. Um arquivo só, e você só precisa do Python 3.10 ou mais novo
 
    | | |
    |---|---|
-   | `Games/` | `.iso` files, or folders with a `default.xex` / Arquivos `.iso`, ou pastas com `default.xex` |
+   | `Games/` | `.iso`, `.zip`, `.7z`, `.rar`, GOD and XBLA files, or folders with a `default.xex` / Arquivos `.iso`, `.zip`, `.7z`, `.rar`, GOD e XBLA, ou pastas com `default.xex` |
    | `Content/0000000000000000/<title>/<type>/<file>` | GOD, XBLA |
    | `Roms/` | Games for emulators, loose / Jogos para emuladores, soltos |
    | `Covers/<title>.jpg` | Your own images, such as `45410830.jpg`, `45410830-wide.jpg` or `uCity.png` / Imagens suas |

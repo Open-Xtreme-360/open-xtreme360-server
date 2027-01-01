@@ -4,13 +4,16 @@ import hashlib
 import http.client
 import http.server
 import json
+import io
 import os
 import struct
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -41,6 +44,23 @@ def disc_image(files, start):
     where, size = folder(files)
     image[32 * sector:32 * sector + 28] = server.DISC_MAGIC + struct.pack("<II", where, size)
     return bytes(start) + bytes(image)
+
+
+def program(title, disc=0, discs=0):
+    """A default.xex with nothing but what says which game it is."""
+    data = bytearray(0x200)
+    data[:4], data[0x14:0x18] = b"XEX2", (1).to_bytes(4, "big")
+    data[0x18:0x20] = bytes.fromhex("0004000600000100")
+    data[0x10C:0x110] = bytes.fromhex(title)
+    data[0x112:0x114] = bytes((disc, discs))
+    return bytes(data)
+
+
+def package(name, kind, title):
+    header = bytearray(0x600)
+    header[:4], header[0x344:0x348], header[0x360:0x364] = b"LIVE", bytes.fromhex(kind), bytes.fromhex(title)
+    header[0x411:0x411 + 2 * len(name)] = name.encode("utf-16-be")
+    return bytes(header)
 
 
 class ServerTest(unittest.TestCase):
@@ -104,11 +124,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(len(list((self.root / ".xtreme360").glob("*.json"))), 4)
 
     def test_disc_images(self):
-        program = bytearray(0x200)
-        program[:4], program[0x14:0x18] = b"XEX2", (1).to_bytes(4, "big")
-        program[0x18:0x20] = bytes.fromhex("0004000600000100")
-        program[0x10C:0x110] = bytes.fromhex("45410830")
-        files = {"default.xex": bytes(program), "data": {"level.bin": self.big, "more": {"a.txt": b"a"}}, "empty.txt": b"",
+        files = {"default.xex": program("45410830"), "data": {"level.bin": self.big, "more": {"a.txt": b"a"}}, "empty.txt": b"",
                  "$SystemUpdate": {"system.manifest": b"no"}}
         for start in (0, 0x2080000):
             self.put("Games/Um Jôgo; o retorno, edição de colecionador.iso", disc_image(files, start))
@@ -132,6 +148,99 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(len(self.games()), before - 1)
         self.assertEqual(set(self.shelf.skipped), {"Um Jôgo; o retorno, edição de colecionador.iso", "Other.iso"})
         self.assertTrue((self.root / "Games/Other.iso").exists())
+
+    def put_zip(self, name, files, age=60):
+        made = io.BytesIO()
+        with zipfile.ZipFile(made, "w", zipfile.ZIP_DEFLATED) as file:
+            for inner, data in files.items():
+                file.writestr(inner, data)
+        self.put(name, made.getvalue())
+        self.age(name, age)
+
+    def age(self, name, seconds=60):
+        os.utime(self.root / name, (time.time() - seconds,) * 2)
+
+    def test_archives(self):
+        image = disc_image({"default.xex": program("45410001"), "level.bin": self.big}, 0)
+        self.put_zip("Games/Zipped.zip", {"game.iso": image, "read me.txt": b""})
+        self.put_zip("Games/Folder (USA).zip", {"Inner/default.xex": program("45410002"), "Inner/data.zip": b"its own"})
+        self.put_zip("Games/Named by its folder/x-g.zip", {"x-g/x-g.iso": image})
+        self.put_zip("Games/Inside another.zip", {"again.zip": (self.root / "Games/Zipped.zip").read_bytes()})
+        self.put_zip("Games/Nothing.zip", {"read me.txt": b"no"})
+        self.put_zip("Games/Coming.zip", {"game.iso": image}, 0)
+        self.put_zip("Games/By hand.zip", {"By hand.iso": image})
+        self.put("Games/By hand.iso", image)
+        self.put("Games/Cut.zip", (self.root / "Games/Zipped.zip").read_bytes()[:3000])
+        self.age("Games/Cut.zip")
+        self.put("Games/Second.part2.rar", b"Rar!")
+        self.shelf.scan()
+        names = {"Zipped", "Folder (USA)", "Named by its folder", "By hand"}
+        self.assertLessEqual(names, set(self.games()))
+        self.assertEqual(self.games()["Zipped"]["path"], "Games/Zipped/default.xex")
+        self.assertEqual(set(self.shelf.skipped), {"Nothing.zip", "Coming.zip", "Cut.zip"})
+        self.assertFalse((self.root / "Games/Unpacked/By hand").exists() or (self.root / ".xtreme360/unpacking").exists())
+        self.assertFalse((self.root / "Games/Unpacked/Folder (USA)/Unpacked").exists())
+        self.assertTrue((self.root / "Games/Unpacked/Inside another/Unpacked/again/game.iso").is_file())
+        # The archive can go, and one that's whole by now comes.
+        (self.root / "Games/Zipped.zip").unlink()
+        self.age("Games/Coming.zip")
+        self.shelf.scan()
+        self.assertLessEqual(names | {"Coming"}, set(self.games()))
+        self.assertEqual(set(self.shelf.skipped), {"Nothing.zip", "Cut.zip"})
+
+    def test_archives_in_parts(self):
+        seven = server.seven_zip()
+        if not seven:
+            self.skipTest("7-Zip isn't here")
+        image = disc_image({"default.xex": program("45410001"), "level.bin": os.urandom(300000)}, 0)
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "game.iso").write_bytes(image)
+            for name in ("Seven.7z", "Zip.zip"):
+                target = self.root / "Games" / name
+                subprocess.run([seven, "a", "-v100k", str(target), str(Path(folder) / "game.iso")], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run([seven, "a", "-psecret", "-mhe=on", str(self.root / "Games/Locked.7z"), str(Path(folder) / "game.iso")], check=True, stdout=subprocess.DEVNULL)
+        for part in (self.root / "Games").glob("*.*"):
+            self.age(f"Games/{part.name}")
+        last = max((self.root / "Games").glob("Zip.zip.*"))
+        last.rename(self.root / "last")
+        self.shelf.scan()
+        self.assertIn("Seven", self.games())
+        self.assertEqual(set(self.shelf.skipped), {"Zip.zip.001", "Locked.7z"})
+        (self.root / "last").rename(last)
+        self.shelf.scan()
+        self.assertEqual(self.files("Zip")[0], ["Games/Zip/level.bin", "Games/Zip/default.xex"])
+
+    def test_discs(self):
+        add_on = package("Data", "00000002", "545408A7")
+        installs = {"default.xex": program("545408A7", 1, 2), "content": {"0000000000000000": {"545408A7": {"00000002": {"545408A700000000": add_on + self.big}}}}}
+        plays = {"default.xex": program("545408A7", 2, 2), "level.bin": b"level"}
+        self.put("Games/Two Discs/DVD1/x.disc1.iso", disc_image(installs, 0))
+        self.shelf.scan()
+        self.assertEqual(self.games()["Two Discs"]["path"], "Games/Two Discs/default.xex")  # all there is so far
+        self.put("Games/Two Discs/DVD2/x.disc2.iso", disc_image(plays, 0))
+        for number in (1, 2):
+            self.put(f"Games/Both Play/Disc {number}/game.iso", disc_image({"default.xex": program("4D530001", number, 2)}, 0))
+        self.shelf.scan()
+        games = self.games()
+        self.assertLessEqual({"Two Discs", "Both Play Disc 1", "Both Play Disc 2"}, set(games))
+        self.assertEqual(len(games), 8)
+        add_on_path = "Content/0000000000000000/545408A7/00000002/545408A700000000"
+        self.assertEqual(self.files("Two Discs")[0], [add_on_path, "Games/Two Discs/level.bin", "Games/Two Discs/default.xex"])
+        self.assertEqual(self.shelf.shared[add_on_path].read(1 << 30), add_on + self.big)
+        self.assertIs(games["Two Discs"]["streaming"], False)
+        self.assertNotIn("streaming", games["Both Play Disc 1"])
+
+    def test_loose_packages(self):
+        self.put("Games/ABCD", package("Arcade", "000D0000", "58410001"))
+        self.put("Games/On demand/EF01", package("On Demand", "00007000", "58410002"))
+        self.put("Games/On demand/EF01.data/Data0000", b"x")
+        self.put("Games/UPDATE", package("Patch", "000B0000", "58410002"))
+        self.put("Games/LICENSE", b"text")
+        self.shelf.scan()
+        self.assertEqual(self.games()["Arcade"]["path"], "Content/0000000000000000/58410001/000D0000/ABCD")
+        folder = "Content/0000000000000000/58410002/00007000/EF01"
+        self.assertEqual(self.files("On Demand")[0], [folder + ".data/Data0000", folder])
+        self.assertEqual(set(self.shelf.skipped), {"UPDATE"})
 
     def test_loose_roms(self):
         self.put("Roms/Loose (USA, Europe).sfc", b"SNES")
