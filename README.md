@@ -67,4 +67,4 @@ projeto não tem nem sugere servidores.
 
 [The format, and a checker](https://open-xtreme-360.github.io/open-xtreme360/server/) · Tests: `python3 tests/test_server.py` · GPL-3.0 or later
 
-Not affiliated with Microsoft; Xbox is its trademark. / Sem vínculo com a Microsoft; Xbox é marca dela.
+Not affiliated with Microsoft; Xbox is its trademark. / Sem vínculo com a Microsoft; Xbox é marca dela. [Terms and privacy](https://open-xtreme-360.github.io/open-xtreme360/legal/) / [Termos e privacidade](https://open-xtreme-360.github.io/open-xtreme360/legal/)
