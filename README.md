@@ -1,6 +1,6 @@
 # Xtreme360 Server
 
-Shares copies of your own games from your computer, for [Xtreme360](https://github.com/msntsroot/xtreme360) to install on
+Shares copies of your own games from your computer, for [Xtreme360](https://github.com/Open-Xtreme-360/open-xtreme360) to install on
 your Xbox 360. One file, and nothing to install but Python 3.10 or later.
 
 *Compartilha cópias dos seus próprios jogos, para o Xtreme360 instalar no seu Xbox 360. Um arquivo só, e você só precisa do
@@ -36,6 +36,6 @@ the internet. / Só os jogos listados são compartilhados. A senha não é cifra
 **For copies of games you own.** The project neither has nor suggests servers. / **Para cópias de jogos que são seus.** O
 projeto não tem nem sugere servidores.
 
-[The format, and a checker](https://msntsroot.github.io/xtreme360/server/) · Tests: `python3 tests/test_server.py` · GPL-3.0 or later
+[The format, and a checker](https://open-xtreme-360.github.io/open-xtreme360/server/) · Tests: `python3 tests/test_server.py` · GPL-3.0 or later
 
 Not affiliated with Microsoft; Xbox is its trademark. / Sem vínculo com a Microsoft; Xbox é marca dela.
