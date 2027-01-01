@@ -288,7 +288,7 @@ def main():
         return
     server = http.server.ThreadingHTTPServer(("", options.port), handler(shelf, options.password))
     server.daemon_threads = True
-    print(f"In Xtreme360, Downloads, press X and type {own_address()}:{options.port}", flush=True)
+    print(f"In Xtreme360, Settings, General, Game servers, type {own_address()}:{options.port}", flush=True)
     if options.password:
         print("with any name and the password before it, as in me:password@" + f"{own_address()}:{options.port}", flush=True)
     print(f"For covers, in Settings, General: {own_address()}:{options.port}/Covers", flush=True)
