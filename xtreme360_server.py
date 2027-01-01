@@ -6,16 +6,20 @@ The folder is laid out as the console's hard drive is:
 
     Games/<name>.iso                                 a disc's image, shared as the folder that's inside it
     Games/<name>/default.xex                         a game in a folder
+    Games/<name>.zar, .cso                           the same, compressed, and read as they are
     Games/<name>.zip, .7z, .rar                      any of these, unpacked beside it, in Unpacked/; also one in parts
     Content/0000000000000000/<title>/<type>/<file>   a Games on Demand or Arcade package
     Roms/                                            other consoles' games, in a folder for each system or not
     Covers/<title>.jpg                               your own images, by title ID or a ROM's name
 
-It writes games.json, .xtreme360/ and what it unpacks there, and changes nothing else. With --index-only any other web server can share the
+It writes games.json, .xtreme360/ and what it unpacks there, and changes nothing else. With --prepare it makes them all ready
+at once, and deletes each archive it has unpacked. With --index-only any other web server can share the
 same folder, but for what isn't there as the console wants it: images, and ROMs out of place.
 """
 import argparse
 import base64
+import contextlib
+import ctypes
 import hashlib
 import hmac
 import http.server
@@ -33,10 +37,18 @@ import time
 import unicodedata
 import urllib.parse
 import zipfile
+import zlib
+from array import array
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None  # not on this system
 
 FORMAT = "xtreme360-games-1"
 BLOCK = 4 * 1024 * 1024
@@ -62,10 +74,14 @@ SYSTEM_FOLDERS = {name.lower() for name in SYSTEMS} | {
     "famicom", "nintendo", "super nintendo", "super nes", "super famicom", "game boy", "gameboy", "game boy color", "game boy advance",
     "megadrive", "genesis", "sega genesis", "sega mega drive", "psx", "playstation", "playstation 1"}
 SECTOR = 2048
-DISC_STARTS = (0, 0xFD90000, 0x2080000, 0x18300000)  # where the game's part of a disc's image may begin
+DISC_STARTS = (0, 0xFD90000, 0x2080000, 0x18300000, 0xFB20, 0x20600)  # where the game's part of a disc's image may begin
 DISC_MAGIC = b"MICROSOFT*XBOX*MEDIA"
+# A disc's image. The second of one in pieces, such as game.iso.001, or game.1.iso with game.2.iso.
+IMAGE = re.compile(r"(.+?)(?:\.xiso)?\.(?:iso|xiso|img|cso|zar)(?:\.0*[01])?", re.I)
+NEXT_PIECE = re.compile(r".+\.(?:iso|xiso|img)\.(?!0*[01]$)\d{1,3}", re.I)
 RESCAN_SECONDS = 5
 WAIT_SECONDS = 1.5  # for that, before the list is answered as it was
+WANTED_SECONDS = 5  # for a game that isn't ready and was asked for, before the console is told to ask again
 
 
 def is_name(name):
@@ -101,7 +117,7 @@ class Part(NamedTuple):
         return len(self.text) if self.text is not None else self.path.stat().st_size if self.size is None else self.size
 
     def open(self):
-        return io.BytesIO(self.text) if self.text is not None else open(self.path, "rb")
+        return io.BytesIO(self.text) if self.text is not None else open_image(self.path) if self.size is not None else open(self.path, "rb")
 
     def read(self, count):
         with self.open() as file:
@@ -109,10 +125,237 @@ class Part(NamedTuple):
             return file.read(min(count, self.length()))
 
 
+class Damaged(OSError):
+    """A file that isn't as its kind is."""
+
+    def __init__(self, why):
+        super().__init__(None, why)
+
+
+class Blocks(io.RawIOBase):
+    """What's in a file that is kept in pieces, read as if it were whole. The last piece stays, as what's next is often in it."""
+
+    def __init__(self, total, block):
+        self.total, self.block, self.at, self.last = total, block, 0, (-1, b"")
+
+    file = None
+
+    def close(self):
+        if self.file:
+            self.file.close()
+        super().close()
+
+    def readable(self):
+        return True
+
+    def seek(self, at, whence=0):
+        self.at = at
+        return at
+
+    def read(self, count=-1):
+        left = max(0, self.total - self.at if count < 0 else min(count, self.total - self.at))
+        found = []
+        while left:
+            number, start = divmod(self.at, self.block)
+            if self.last[0] != number:
+                self.last = number, self.piece(number)
+            taken = self.last[1][start:start + left]
+            if not taken:
+                raise Damaged("a part of it is missing")
+            found.append(taken)
+            self.at += len(taken)
+            left -= len(taken)
+        return b"".join(found)
+
+
+class Cso(Blocks):
+    """An image with each block compressed, or not if it wouldn't help."""
+
+    def __init__(self, path):
+        self.index, self.shift, total, block = cso_index(path, path.stat().st_mtime_ns)
+        super().__init__(total, block)
+        self.file = open(path, "rb")
+
+    def piece(self, number):
+        start, end = self.index[number], self.index[number + 1]
+        self.file.seek((start & 0x7FFFFFFF) << self.shift)
+        data = self.file.read(((end & 0x7FFFFFFF) - (start & 0x7FFFFFFF)) << self.shift)
+        try:
+            return data[:self.block] if start >> 31 else zlib.decompressobj(-15).decompress(data, self.block)
+        except zlib.error:
+            raise Damaged("it's damaged") from None
+
+
+@lru_cache(4)
+def cso_index(path, _):
+    with open(path, "rb") as file:
+        magic, _, total, block, version, shift = struct.unpack("<4sIQIBB", file.read(22).ljust(22, b"\0"))
+        if magic != b"CISO" or version > 1 or not 512 <= block <= 1024 * 1024 or not 0 < total < 1 << 40:
+            raise Damaged("it isn't a .cso this can read")
+        file.seek(24)
+        index = array("I", file.read(4 * (-(-total // block) + 1)))
+    if sys.byteorder == "big":
+        index.byteswap()
+    if len(index) != -(-total // block) + 1:
+        raise Damaged("a part of it is missing")
+    return index, shift, total, block
+
+
+class Zar(Blocks):
+    """What's in a .zar, one file after the other."""
+    PIECE, GROUP = 64 * 1024, 16
+
+    def __init__(self, path):
+        self.groups, _, total = zar_index(path, path.stat().st_mtime_ns)
+        super().__init__(total, self.PIECE)
+        self.file = open(path, "rb")
+
+    def piece(self, number):
+        group, inside = divmod(number, self.GROUP)
+        start, *sizes = struct.unpack_from(">Q16H", self.groups, group * 40)
+        self.file.seek(start + sum(sizes[:inside]) + inside)
+        size = sizes[inside] + 1
+        data = self.file.read(size)
+        return data if size == self.PIECE else unzstd(data, self.PIECE)
+
+
+@lru_cache(4)
+def zar_index(path, _):
+    """Where its blocks are, its files as disc_files says them, and how much they all take."""
+    total = path.stat().st_size
+    with open(path, "rb") as file:
+        file.seek(max(0, total - 144))
+        foot = file.read(144).ljust(144, b"\0")
+        places = [struct.unpack_from(">QQ", foot, 16 * i) for i in range(4)]
+        if struct.unpack_from(">QII", foot, 128) != (total, 0x61BF3A01, 0x169F52D6) or any(start + size > total for start, size in places):
+            raise Damaged("it isn't a whole .zar")
+        if places[0][0] or max(size for _, size in places[1:]) > 256 * 1024 * 1024:
+            raise Damaged("it isn't a .zar this can read")
+
+        def section(number):
+            file.seek(places[number][0])
+            return file.read(places[number][1])
+
+        groups, names, tree = map(section, (1, 2, 3))
+
+    def name_at(at):
+        size = names[at] & 0x7F
+        if names[at] & 0x80:
+            at += 1
+            size |= names[at] << 7
+        return names[at + 1:at + 1 + size].decode("utf-8", "replace")
+
+    found, folders, seen = [], [("", 0)], set()
+    try:
+        while folders:
+            folder, node = folders.pop()
+            _, first, count, _ = struct.unpack_from(">4I", tree, 16 * node)
+            for child in range(first, first + count):
+                if child in seen:
+                    raise Damaged("it's damaged")
+                seen.add(child)
+                kind, low, size, high = struct.unpack_from(">4I", tree, 16 * child)
+                name = name_at(kind & 0x7FFFFFFF)
+                if not folder and name.lower() == "$systemupdate":
+                    continue
+                if kind >> 31:
+                    found.append((folder + name, (high & 0xFFFF) << 32 | low, high >> 16 << 32 | size))
+                else:
+                    folders.append((folder + name + "/", child))
+    except (struct.error, IndexError):
+        raise Damaged("it's damaged") from None
+    return groups, found, len(groups) // 40 * Zar.GROUP * Zar.PIECE
+
+
+@lru_cache(1)
+def zstd():
+    for name in ("libzstd.so.1", "libzstd.1.dylib", "libzstd.dll"):
+        with contextlib.suppress(OSError):
+            library = ctypes.CDLL(name)
+            library.ZSTD_decompress.restype = ctypes.c_size_t
+            library.ZSTD_decompress.argtypes = ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t
+            return library
+    raise Damaged("it takes libzstd to open it, which isn't here")
+
+
+def unzstd(data, size):
+    out = ctypes.create_string_buffer(size)
+    if zstd().ZSTD_decompress(out, size, data, len(data)) != size:
+        raise Damaged("it's damaged")
+    return out.raw
+
+
+class Pieces(Blocks):
+    """An image cut in files, all as big as the first but the last."""
+
+    def __init__(self, paths):
+        self.paths = paths
+        sizes = [path.stat().st_size for path in paths]
+        super().__init__(sum(sizes), 1024 * 1024)
+        self.starts = [sum(sizes[:i]) for i in range(len(sizes))]
+
+    def piece(self, number):
+        found = b""
+        for path, start in zip(self.paths, self.starts):
+            at = number * self.block + len(found) - start
+            if at >= 0 and len(found) < self.block:
+                with open(path, "rb") as file:
+                    file.seek(at)
+                    found += file.read(self.block - len(found))
+        return found
+
+
+def pieces_of(image):
+    """The files an image is in, from its first."""
+    if named := re.fullmatch(r"(.+\.)(0*)([01])", image.name):
+        names = (f"{named[1]}{number:0{len(named[2]) + 1}}" for number in range(int(named[3]) + 1, 1000))
+    elif named := re.fullmatch(r"(.+\.)1(\.x?iso)", image.name, re.I):
+        names = (f"{named[1]}{number}{named[2]}" for number in range(2, 100))
+    else:
+        return [image]
+    found = [image]
+    for name in names:
+        if not (piece := image.with_name(name)).is_file():
+            break
+        # Another disc, and not more of this one.
+        if named.re.groups == 2 and disc_start(piece) is not None:
+            break
+        found.append(piece)
+    return found
+
+
+def name_of(image):
+    """Its name without what only says what kind it is, or which piece."""
+    stem = IMAGE.fullmatch(image.name)[1]
+    return stem.removesuffix(".1") if len(pieces_of(image)) > 1 else stem
+
+
+def open_image(image):
+    kind = image.suffix.lower()
+    if kind in (".cso", ".zar"):
+        return Cso(image) if kind == ".cso" else Zar(image)
+    pieces = pieces_of(image)
+    return Pieces(pieces) if len(pieces) > 1 else open(image, "rb")
+
+
+def disc_start(image):
+    """Where the game's part begins in one that isn't compressed."""
+    with open(image, "rb") as file:
+        for base in DISC_STARTS:
+            file.seek(base + 32 * SECTOR)
+            if file.read(20) == DISC_MAGIC:
+                return base
+    return None
+
+
 def disc_files(image):
     """The files in an Xbox 360 disc's image, each with where it starts and its size. None if it isn't one, or not whole yet."""
-    total = image.stat().st_size
-    with open(image, "rb") as file:
+    if image.suffix.lower() == ".zar":
+        zstd()
+        return zar_index(image, image.stat().st_mtime_ns)[1]
+    with open_image(image) as file:
+        total = file.total if isinstance(file, Blocks) else image.stat().st_size
+
         def read(at, count):
             file.seek(at)
             return file.read(count)
@@ -274,7 +517,10 @@ def look_in(games):
             parts.setdefault((file.parent, stem.lower()), []).append((not first, file))
     archives = {min(files)[1]: [file for _, file in files] for files in parts.values() if not min(files)[0]}
     packages = [f for f in loose if not f.suffix and not any(parent.suffix == ".data" for parent in f.parents)]
-    return Found(folders, [f for f in every if f.suffix.lower() == ".iso"], packages, archives)
+    images = [f for f in loose if IMAGE.fullmatch(f.name) and not NEXT_PIECE.fullmatch(f.name)]
+    later = {piece for image in images for piece in pieces_of(image)[1:]}
+    images = [f for f in images if f not in later]
+    return Found(folders, images + [f for f in every if f.suffix.lower() == ".iso" and f not in loose], packages, archives)
 
 
 def place_of(folder, games):
@@ -342,7 +588,7 @@ def find_games(root, skip):
         if place != games and places[place] == 1:
             name = place.name
         else:
-            name = own if not disc.image or (place != games and beside[disc.folder] == 1) else disc.image.stem
+            name = own if not disc.image or (place != games and beside[disc.folder] == 1) else name_of(disc.image)
         if disc.image and (games / name / "default.xex").is_file():
             continue  # it was extracted
         add_ons = {to: part for other in installers.get(disc.title, ()) if other in alone for to, part in other.add_ons().items()}
@@ -449,7 +695,7 @@ def find_roms(folder):
         yield rom.stem, system, [(to + names[f.name], renamed(f, names) if f.suffix.lower() in (".cue", ".m3u") else Part(f)) for f in files]
 
 
-def blocks_of(part):
+def blocks_of(part, told=lambda count: None):
     """The sha256 of each block. What the console checks as it comes."""
     left, blocks = part.length(), []
     with part.open() as file:
@@ -457,6 +703,7 @@ def blocks_of(part):
         while left > 0 and (block := file.read(min(BLOCK, left))):
             blocks.append(hashlib.sha256(block).hexdigest())
             left -= len(block)
+            told(len(block))
     return blocks
 
 
@@ -467,53 +714,108 @@ def write(path, text):
     part.replace(path)
 
 
+@contextlib.contextmanager
+def alone_in(root):
+    """Only one program at a time makes games ready in a folder: the server, or --prepare."""
+    lists = root / LISTS
+    lists.mkdir(exist_ok=True)
+    with open(lists / "lock", "a") as lock:
+        if fcntl:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+class Waiting(NamedTuple):
+    """A game that's shown and isn't ready: the console asks for its list when it's chosen."""
+    name: str
+    stamp: str
+    files: list
+
+
+class Archive(NamedTuple):
+    """One that wasn't unpacked yet."""
+    path: Path
+    parts: list
+    into: Path
+    state: tuple  # what it was like
+
+
 class Shelf:
-    def __init__(self, root, name, only_whole=False, streaming=False):
+    def __init__(self, root, name, only_whole=False, streaming=False, clean=False):
         self.root, self.name = root, name
         self.only_whole = only_whole  # for another web server, which only has what's in the folder
         self.streaming = streaming  # whether the console offers to play from here
+        self.clean = clean  # whether an archive is deleted once its game is ready
         self.shared = {}  # what may be asked for, by its address
+        self.waiting = {}  # by the address of its list: a game that isn't ready, or an archive
+        self.wanted = []  # of those, what the console asked for
+        self.stamps = {}  # each list's, with when it was written
         self.skipped = {}
+        self.broken = {}  # by what it was like, why a game couldn't be read
         self.failed = {}  # each archive that couldn't be unpacked, as it was then, and why
         self.scanned = float("-inf")
         self.busy = threading.Lock()
 
     def scan(self):
-        """Lists the games, then unpacks what's still in archives, one at a time, and lists them again."""
-        count = self.list_games()
-        while self.unpack_next():
-            count = self.list_games()
+        """Shows all the games, and then makes them ready one at a time, with what was asked for first."""
+        self.list_games()
+        with alone_in(self.root):
+            count = self.list_games(tidy=True)
+            while self.waiting:
+                address = next((one for one in self.wanted if one in self.waiting), None)
+                address = address or min(self.waiting, key=lambda one: isinstance(self.waiting[one], Archive))
+                one = self.waiting[address]
+                if isinstance(one, Archive):
+                    self.unpack_one(one)
+                    count = self.list_games()
+                elif self.read_game(address, one):
+                    del self.waiting[address]
+                    self.publish()
+                else:
+                    count = self.list_games()
+            if self.clean:
+                self.delete_unpacked()
+        self.wanted.clear()
         return count
 
-    def unpack_next(self):
-        """Whether there was one to unpack, and it was."""
+    def find_archives(self):
+        """Those to unpack, and why the others can't be."""
         found = look_in(self.root / "Games")
         there = [folder for folder, _ in found.folders] + found.images + found.packages + list(found.archives)
         tools = seven_zip(), shutil.which("unar")
-        skipped = {}
+        waiting, skipped = [], {}
         for archive, parts in found.archives.items():
             stem = ARCHIVE.fullmatch(archive.name)[1]
             into = archive.parent / UNPACKED / stem
             # Here already, or unpacked by hand beside it.
             if any(into in one.parents or one == into or one in (archive.with_name(stem), archive.with_name(stem + ".iso")) for one in there):
                 continue
-            state = None
             try:
-                stats = [part.stat() for part in parts]
-                state = tools, sorted((part.name, stat.st_size, stat.st_mtime_ns) for part, stat in zip(parts, stats))
-                if UNPACKED not in archive.parts and 0 <= time.time() - max(stat.st_mtime for stat in stats) < COPYING_SECONDS:
-                    skipped[archive.name] = "it may still be being copied; it's looked at again the next time"
-                    continue
-                if self.failed.get(archive, (None,))[0] != state:
-                    print(f"  unpacking {archive.name}", flush=True)
-                    self.unpack_into(archive, into)
-                    print(f"  unpacked {archive.name}, which can be deleted now", flush=True)
-                    return True
-            except (OSError, CantUnpack) as error:
-                self.failed[archive] = state, getattr(error, "strerror", None) or str(error)
-            skipped[archive.name] = self.failed[archive][1]
-        self.say_skipped({name: why for name, why in self.skipped.items() if not ARCHIVE.fullmatch(name)} | skipped)
-        return False
+                state = tools, self.look_of(parts)
+            except OSError as error:
+                skipped[archive.name] = error.strerror
+                continue
+            if UNPACKED not in archive.parts and 0 <= time.time() - max(changed for _, _, changed in state[1]) / 1e9 < COPYING_SECONDS:
+                skipped[archive.name] = "it may still be being copied; it's looked at again the next time"
+            elif self.failed.get(archive, (None,))[0] == state:
+                skipped[archive.name] = self.failed[archive][1]
+            else:
+                waiting.append(Archive(archive, parts, into, state))
+        return waiting, skipped
+
+    @staticmethod
+    def look_of(parts):
+        return sorted([part.name, (stat := part.stat()).st_size, stat.st_mtime_ns] for part in parts)
+
+    def unpack_one(self, one):
+        print(f"  unpacking {one.path.name}", flush=True)
+        try:
+            self.unpack_into(one.path, one.into)
+        except (OSError, CantUnpack) as error:
+            self.failed[one.path] = one.state, getattr(error, "strerror", None) or str(error)
+            return
+        self.note_unpacked({**self.noted(), one.into.relative_to(self.root).as_posix(): one.state[1]})
+        print(f"  unpacked {one.path.name}" + ("" if self.clean else ", which can be deleted now"), flush=True)
 
     def unpack_into(self, archive, into):
         """Whole or not at all, and only if there's a game in it."""
@@ -538,44 +840,86 @@ class Shelf:
         finally:
             shutil.rmtree(new, ignore_errors=True)
 
+    def noted(self):
+        """What was unpacked here, by where to, and what each archive was like."""
+        try:
+            known = json.loads((self.root / LISTS / "unpacked").read_text("utf-8"))
+        except (OSError, ValueError):
+            known = None
+        return known if isinstance(known, dict) else {}
+
+    def note_unpacked(self, known):
+        write(self.root / LISTS / "unpacked", json.dumps(known, ensure_ascii=False))
+
+    def delete_unpacked(self):
+        """Each archive whose game is ready. Only one that was unpacked here, and that's still the same."""
+        known, kept = self.noted(), {}
+        ready = [part.path for address, part in self.shared.items() if not address.startswith(LISTS)]
+        for into, parts in known.items():
+            folder = self.root / into
+            paths = [folder.parent.parent / name for name, _, _ in parts]
+            try:
+                if not any(folder in path.parents for path in ready) or self.look_of(paths) != parts:
+                    kept[into] = parts
+                    continue
+                for path in paths:
+                    path.unlink()
+                print(f"  deleted {paths[0].name}" + (f" and {len(paths) - 1} more" if len(paths) > 1 else "") + ", as its game is ready", flush=True)
+            except FileNotFoundError:
+                pass  # deleted by hand
+            except OSError as error:
+                kept[into] = parts
+                print(f"  {paths[0].name} can't be deleted: {error.strerror}", flush=True)
+        if kept != known:
+            self.note_unpacked(kept)
+
     def say_skipped(self, skipped):
         for name, why in skipped.items():
             if self.skipped.get(name) != why:
                 print(f"  skipped {name}: {why}", flush=True)
         self.skipped = skipped
 
-    def list_games(self):
-        """Reads only those that are new or changed."""
+    def list_games(self, tidy=False):
+        """Finds them all. None is read here, but for its name."""
         lists = self.root / LISTS
         lists.mkdir(exist_ok=True)
-        covers = {f"Covers/{f.name}": Part(f) for f in (self.root / "Covers").glob("*") if f.suffix in IMAGES and f.is_file()}
-        games, shared, keep = [], {"games.json": Part(self.root / "games.json")} | covers, set()
-        skipped = {}
-        with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
-            for name, system, files in find_games(self.root, skipped.__setitem__):
-                try:
-                    wrong = self.wrong_with(files, len(games))
-                    if wrong:
-                        skipped[name] = wrong
-                        continue
-                    shown = self.list_game(name, system, files, lists, pool)
-                except OSError as error:  # taken away, or still being copied
-                    skipped[name] = error.strerror or str(error)
+        shared = {f"Covers/{f.name}": Part(f) for f in (self.root / "Covers").glob("*") if f.suffix in IMAGES and f.is_file()}
+        games, waiting, skipped = [], {}, {}
+        for name, system, files in find_games(self.root, skipped.__setitem__):
+            try:
+                wrong = self.wrong_with(files, len(games))
+                if wrong:
+                    skipped[name] = wrong
                     continue
-                games.append(shown)
+                shown, stamp = self.describe(name, system, files, {game["id"] for game in games} if UNPACKED in files[-1][1].path.parts else ())
+                if stamp in self.broken:
+                    skipped[name] = self.broken[stamp]
+                    continue
                 listed = shown["files"]
-                keep.add(listed.rpartition("/")[2])
-                shared[listed] = Part(self.root / listed)
-                shared.update(files)
-                self.publish(games, shared)
-        for old in lists.glob("*.json"):
-            if old.name not in keep:
-                old.unlink()
-        self.publish(games, shared)
-        # An archive's reason stays until it's looked at again.
-        self.say_skipped({name: why for name, why in self.skipped.items() if ARCHIVE.fullmatch(name)} | skipped)
+                if self.stamp_of(listed) != stamp:
+                    waiting[listed] = Waiting(name, stamp, files)
+            except OSError as error:  # taken away, or still being copied
+                skipped[name] = error.strerror or str(error)
+                continue
+            games.append(shown)
+            shared[listed] = Part(self.root / listed)
+            shared.update(files)
+        archives, why = self.find_archives()
+        for one in archives:
+            shown = {"id": self.id_in(one.into, {game["id"] for game in games}), "name": one.into.name[:60], "system": "Xbox 360", "size": sum(size for _, size, _ in one.state[1])}
+            shown["files"] = f"{LISTS}/{shown['id']}.json"
+            if len(games) < GAMES_MAX and shown["files"] not in shared:
+                games.append(shown)
+                waiting[shown["files"]] = one
+        if tidy:
+            for old in lists.glob("*.json"):
+                if f"{LISTS}/{old.name}" not in shared:
+                    old.unlink()
+        self.games, self.waiting = games, waiting
+        self.publish(shared)
+        self.say_skipped(skipped | why)
         self.scanned = time.monotonic()
-        return len(games)
+        return len(games) - len(archives)
 
     def wrong_with(self, files, count):
         for path, part in files:
@@ -585,38 +929,83 @@ class Shelf:
                 return "another web server can't share it, as it's an image or isn't where the console wants it"
         return "it's too many for the console" if len(files) > FILES_MAX or count == GAMES_MAX else None
 
-    def list_game(self, name, system, files, lists, pool):
-        main = files[-1][0]
-        game = hashlib.sha256(main.encode()).hexdigest()[:16]
-        listed = lists / f"{game}.json"
+    def id_in(self, into, taken):
+        """An archive's game has the same one before and after it's unpacked, also if there's another archive in it."""
+        outer = [folder for folder in (into, *into.parents) if folder.parent.name == UNPACKED][-1]
+        for folder in (outer, into):
+            one = hashlib.sha256(folder.relative_to(self.root).as_posix().encode()).hexdigest()[:16]
+            if one not in taken:
+                break
+        return one
+
+    def describe(self, name, system, files, taken):
+        """What the console is told of a game, and what tells whether it changed."""
+        path, main = files[-1]
+        game = hashlib.sha256(path.encode()).hexdigest()[:16]
+        into = next((folder for folder in main.path.parents if folder.parent.name == UNPACKED), None)
+        # One that was listed by its path goes on that way.
+        if into and not (self.root / LISTS / f"{game}.json").is_file() and (one := self.id_in(into, taken)) not in taken:
+            game = one
         sizes = [part.length() for _, part in files]
         # As it always was for whole files, so that they aren't read again.
         stamp = hashlib.sha256(json.dumps([[path, size, part.path.stat().st_mtime_ns] + ([part.start] if part.size is not None else [])
                                            for (path, part), size in zip(files, sizes)]).encode()).hexdigest()
-        try:
-            known = json.loads(listed.read_text("utf-8"))
-        except (OSError, ValueError):
-            known = {}
-        if known.get("stamp") != stamp:
-            print(f"  reading {name}", flush=True)
-            described = [{"path": path, "size": size, "blocks": blocks}
-                         for (path, _), size, blocks in zip(files, sizes, pool.map(blocks_of, [part for _, part in files]))]
-            write(listed, json.dumps({"block": BLOCK, "stamp": stamp, "files": described}))
-            print(f"  ready: {name}", flush=True)
-        shown = {"id": game, "name": name[:60], "system": system, "size": sum(sizes), "files": f"{LISTS}/{listed.name}", "path": main}
+        shown = {"id": game, "name": name[:60], "system": system, "size": sum(sizes), "files": f"{LISTS}/{game}.json", "path": path}
         if system == "Xbox 360" and (title := title_id(*files[-1])):
             shown["title"] = title
-        if main.startswith("Games/") and any(path.startswith("Content/") for path, _ in files):
+        if path.startswith("Games/") and any(one.startswith("Content/") for one, _ in files):
             shown["streaming"] = False  # the console looks for those on its hard drive
-        return shown
+        return shown, stamp
 
-    def publish(self, games, shared):
-        write(self.root / "games.json", json.dumps({"format": FORMAT, "name": self.name, "streaming": self.streaming, "games": games}, ensure_ascii=False, indent="\t"))
-        self.shared = dict(shared)
+    def stamp_of(self, listed):
+        """What the game was like when its list was written."""
+        path = self.root / listed
+        try:
+            written = path.stat().st_mtime_ns
+            if self.stamps.get(listed, (None,))[0] != written:
+                self.stamps[listed] = written, json.loads(path.read_text("utf-8")).get("stamp")
+            return self.stamps[listed][1]
+        except (OSError, ValueError, AttributeError):
+            return None
 
-    def refresh(self):
-        """Looks for new games. Who asked only waits a little: a big one that's new takes longer, and shows the next time."""
-        if time.monotonic() - self.scanned < RESCAN_SECONDS or not self.busy.acquire(blocking=False):
+    def read_game(self, address, one):
+        """Writes its list, with what the console checks each block by. Whether it could."""
+        if self.stamp_of(address) == one.stamp:
+            return True  # another program did it meanwhile
+        total, done, shown = sum(part.length() for _, part in one.files) or 1, 0, -1
+        print(f"  reading {one.name}", flush=True)
+
+        def told(count):
+            nonlocal done, shown
+            done += count
+            if sys.stdout.isatty() and (now := 100 * done // total) != shown:
+                shown = now
+                print(f"\r  {now}%", end="\r", flush=True)
+
+        try:
+            sizes = [part.length() for _, part in one.files]
+            with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+                described = [{"path": path, "size": size, "blocks": blocks}
+                             for (path, _), size, blocks in zip(one.files, sizes, pool.map(lambda file: blocks_of(file[1], told), one.files))]
+            write(self.root / address, json.dumps({"block": BLOCK, "stamp": one.stamp, "files": described}))
+        except OSError as error:
+            self.broken[one.stamp] = error.strerror or str(error)
+            return False
+        print(f"  ready: {one.name}", flush=True)
+        return True
+
+    def publish(self, shared=None):
+        if shared is not None:
+            self.shared = shared
+        # Another web server has nobody to make them ready.
+        games = [game for game in self.games if not self.only_whole or game["files"] not in self.waiting]
+        text = json.dumps({"format": FORMAT, "name": self.name, "streaming": self.streaming, "games": games}, ensure_ascii=False, indent="\t")
+        write(self.root / "games.json", text)
+        self.shared["games.json"] = Part(self.root / "games.json", text=text.encode())
+
+    def refresh(self, at_once=False):
+        """Looks for new games. Who asked only waits a little, as a big one that's new takes longer to be ready."""
+        if (not at_once and time.monotonic() - self.scanned < RESCAN_SECONDS) or not self.busy.acquire(blocking=False):
             return
 
         def run():
@@ -627,7 +1016,19 @@ class Shelf:
 
         scan = threading.Thread(target=run, daemon=True)
         scan.start()
-        scan.join(WAIT_SECONDS)
+        scan.join(0 if at_once else WAIT_SECONDS)
+
+    def is_ready(self, address):
+        """Whether this list can be sent. If it can't, its game is the next to be made ready."""
+        if address not in self.waiting:
+            return True
+        if address not in self.wanted:
+            self.wanted.append(address)
+        until = time.monotonic() + WANTED_SECONDS
+        while address in self.waiting and time.monotonic() < until:
+            self.refresh(at_once=True)
+            time.sleep(0.1)
+        return address not in self.waiting
 
 
 def handler(shelf, password):
@@ -664,6 +1065,8 @@ def handler(shelf, password):
             path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path).lstrip("/")
             if path == "games.json":
                 shelf.refresh()
+            elif path.startswith(LISTS) and not shelf.is_ready(path):
+                return self.refuse(503, Retry_After="15")
             # Nothing but what's listed, wherever the address points.
             source = shelf.shared.get(path)
             try:
@@ -767,22 +1170,74 @@ def choose_folder(given):
     return folder
 
 
+def read_config(path, known):
+    """The settings in a file with a "name = value" in each line."""
+    found = {}
+    try:
+        lines = Path(path).read_text("utf-8-sig").splitlines()
+    except (OSError, ValueError) as error:
+        sys.exit(f"{path} can't be read: {error}")
+    for number, line in enumerate(lines, 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        name, _, value = (part.strip() for part in line.partition("="))
+        if name not in known:
+            print(f"{path}, line {number}: there's no setting called {name}", file=sys.stderr, flush=True)
+            continue
+        if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        found[name] = value
+    return found
+
+
+def configure(options):
+    """Takes what the service's file says, for all that wasn't said when it was started."""
+    chosen = read_config(options.config, ("folder", "name", "streaming", "clean", "port", "password"))
+    for name in ("streaming", "clean"):
+        if (chosen.setdefault(name, "off") or "off") not in ("on", "off"):
+            sys.exit(f"{options.config}: {name} is on or off")
+    options.clean = chosen["clean"] == "on"
+    if options.port is None and chosen.get("port"):
+        if not re.fullmatch(r"\d{1,5}", chosen["port"]):
+            sys.exit(f"{options.config}: the port is a number")
+        options.port = int(chosen["port"])
+    options.name = options.name or chosen.get("name", "")
+    options.password = options.password or chosen.get("password", "")
+    root = Path(options.folder or chosen.get("folder", ""))
+    # Never made here: its drive may not be there yet.
+    if not root.is_absolute() or not root.is_dir():
+        sys.exit(f"{options.config}: " + (f"there's no folder {root}" if root.is_absolute() else "say the games' folder, from the / on"))
+    return root, (options.streaming or chosen["streaming"]) == "on"
+
+
 def main():
     parser = argparse.ArgumentParser(description="Shares copies of your own games with your Xbox 360, for Xtreme360 to install or play.")
     parser.add_argument("folder", nargs="?", help="where your games are; made if it isn't there, and remembered for the next time")
     parser.add_argument("--name", default="", help="what Xtreme360 shows (the folder's name)")
-    parser.add_argument("--port", type=int, default=8360)
+    parser.add_argument("--port", type=int, help="8360, if it isn't said")
     parser.add_argument("--password", default=os.environ.get("XTREME360_PASSWORD", ""), help="asked of whoever connects")
     parser.add_argument("--streaming", choices=("on", "off"), help="lets Xbox 360 games be played over the network, without downloading them; off at first, and remembered")
+    parser.add_argument("--prepare", action="store_true", help="make every game ready now, delete the archives it unpacked, and end")
+    parser.add_argument("--keep", action="store_true", help="with --prepare, delete nothing")
     parser.add_argument("--index-only", action="store_true", help="write the lists for another web server to share")
+    parser.add_argument("--config", help="a file with these settings, as the Linux service has; nothing is remembered then")
     options = parser.parse_args()
-    root = choose_folder(options.folder)
+    options.clean = False
+    root, streaming = configure(options) if options.config else (choose_folder(options.folder), choose_streaming(options.streaming))
+    options.port = options.port or 8360
     try:
         for name in ("Games", "Content/0000000000000000", "Roms", "Covers"):
             (root / name).mkdir(parents=True, exist_ok=True)
     except OSError as error:
         sys.exit(f"{root} can't be used: {error.strerror}")
-    shelf = Shelf(root, options.name or root.name, options.index_only, choose_streaming(options.streaming))
+    shelf = Shelf(root, options.name or root.name, options.index_only, streaming, not options.keep if options.prepare else options.clean)
+    if options.prepare:
+        try:
+            count = shelf.scan()
+        except KeyboardInterrupt:
+            sys.exit("\nStopped. What's ready stays, and the rest goes on the next time / O que ficou pronto continua, e o resto segue na próxima vez")
+        print(f"{count} games ready / {count} jogos prontos" + (f", {len(shelf.skipped)} skipped / ignorados" if shelf.skipped else ""))
+        return
     if options.index_only:
         print(f"{shelf.scan()} games in {root / 'games.json'}")
         return
@@ -793,7 +1248,7 @@ def main():
     server.daemon_threads = True
     print("For digital preservation only: copies of media you own / Só para preservação digital: cópias de mídias suas", flush=True)
     print(f"Folder / Pasta: {root}", flush=True)
-    print("Streaming: on" if shelf.streaming else "Streaming: off (--streaming on)", flush=True)
+    print("Streaming: on" if shelf.streaming else f"Streaming: off (to turn it on: {'streaming = on' if options.config else '--streaming on'})", flush=True)
     print(f"In Xtreme360, Settings, General, Game servers, type {own_address()}:{options.port}", flush=True)
     if options.password:
         print("with any name and the password before it, as in me:password@" + f"{own_address()}:{options.port}", flush=True)

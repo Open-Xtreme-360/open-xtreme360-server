@@ -6,6 +6,7 @@ import http.server
 import json
 import io
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import threading
 import time
 import unittest
 import zipfile
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -61,6 +63,59 @@ def package(name, kind, title):
     header[:4], header[0x344:0x348], header[0x360:0x364] = b"LIVE", bytes.fromhex(kind), bytes.fromhex(title)
     header[0x411:0x411 + 2 * len(name)] = name.encode("utf-16-be")
     return bytes(header)
+
+
+def has_zstd():
+    try:
+        return bool(server.zstd())
+    except OSError:
+        return False
+
+
+def zar(files):
+    """Files one after the other, in blocks that are compressed, and a tree of them."""
+    data, tree, names = b"", [], bytearray()
+    folders = {"": {}}
+    for path, inside in files.items():
+        folder, _, name = path.rpartition("/")
+        folders.setdefault(folder, {})[name] = (len(data), len(inside))
+        if folder:
+            folders[""][folder] = None
+        data += inside
+
+    def named(name):
+        at = len(names)
+        names.extend(bytes([len(name)]) + name.encode())
+        return at
+
+    tree = [[0x7FFFFFFF, 1, len(folders[""]), 0]]
+    later = []
+    for name, file in folders[""].items():
+        if file:
+            tree.append([1 << 31 | named(name), file[0], file[1], 0])
+        else:
+            later.append((len(tree), name))
+            tree.append([named(name), 0, 0, 0])
+    for at, folder in later:
+        tree[at][1:3] = len(tree), len(folders[folder])
+        tree += [[1 << 31 | named(name), file[0], file[1], 0] for name, file in folders[folder].items()]
+    data += bytes(-len(data) % 65536)
+    packed, groups = b"", b""
+    blocks = [data[i:i + 65536] for i in range(0, len(data), 65536)]
+    for i in range(0, len(blocks), 16):
+        start, sizes = len(packed), []
+        for number, block in enumerate(blocks[i:i + 16]):
+            small = subprocess.run(["zstd", "-c", "-q"], input=block, stdout=subprocess.PIPE, check=True).stdout
+            small = block if number == 3 or len(small) >= 65536 else small
+            packed += small
+            sizes.append(len(small) - 1)
+        groups += struct.pack(">Q16H", start, *sizes, *[0] * (16 - len(sizes)))
+    sections = [packed, groups, bytes(names), b"".join(struct.pack(">4I", *one) for one in tree), b"", b""]
+    foot, at = b"", 0
+    for section in sections:
+        foot += struct.pack(">QQ", at, len(section))
+        at += len(section)
+    return b"".join(sections) + foot + bytes(32) + struct.pack(">QII", at + 144, 0x61BF3A01, 0x169F52D6)
 
 
 class ServerTest(unittest.TestCase):
@@ -259,6 +314,133 @@ class ServerTest(unittest.TestCase):
         plain = server.Shelf(self.root, "Mine", only_whole=True)
         plain.scan()
         self.assertEqual(set(self.games()), {"My Game", "Meu Jogo", "all", "good"})
+
+    def test_more_kinds_of_image(self):
+        files = {"default.xex": program("12345678"), "data": {"level.bin": self.big}}
+        disc = disc_image(files, 0x2080000)
+        cso = struct.pack("<4sIQIBBH", b"CISO", 24, len(disc), 2048, 1, 2, 0)
+        blocks, index, at = [], [], (24 + 4 * (len(disc) // 2048 + 1) + 3) // 4
+        for i in range(0, len(disc), 2048):
+            packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+            packed = packer.compress(disc[i:i + 2048]) + packer.flush()
+            plain = len(packed) >= 2048
+            data = (disc[i:i + 2048] if plain else packed)
+            blocks.append(data + bytes(-len(data) % 4))
+            index.append(at | plain << 31)
+            at += len(blocks[-1]) // 4
+        self.put("Games/Packed.cso", cso + struct.pack(f"<{len(index) + 1}I", *index, at) + b"".join(blocks))
+        half = len(disc) // 2048 // 3 * 2048
+        for i, name in enumerate(("Cut.iso.001", "Cut.iso.002", "Cut.iso.003")):
+            self.put("Games/" + name, disc[i * half:(i + 1) * half if i < 2 else None])
+        self.put("Games/Two.1.iso", disc[:half * 2])
+        self.put("Games/Two.2.iso", disc[half * 2:])
+        self.put("Games/Other.xiso.iso", disc)
+        self.put("Games/picture.img", b"no disc")
+        names = ["Packed", "Cut", "Two", "Other"]
+        if shutil.which("zstd") and has_zstd():
+            self.put("Games/Archive.zar", zar({"default.xex": program("12345678"), "data/level.bin": self.big, "$SystemUpdate/a": b"no"}))
+            names.append("Archive")
+        self.shelf.scan()
+        for name in names:
+            self.assertEqual(self.games()[name]["title"], "12345678", name)
+            paths, listed = self.files(name)
+            level = next(file for file in listed["files"] if file["path"].endswith("data/level.bin"))
+            self.assertEqual((len(paths), level["size"]), (2, len(self.big)), name)
+            self.assertEqual(level["blocks"], [hashlib.sha256(self.big[i:i + server.BLOCK]).hexdigest() for i in (0, server.BLOCK)], name)
+            part = self.shelf.shared[f"Games/{name}/data/level.bin"]
+            with part.open() as file:
+                file.seek(part.start + 70000)
+                self.assertEqual(file.read(300000), self.big[70000:370000], name)
+        self.assertEqual(self.shelf.skipped.keys(), {"picture.img"})
+        # One that isn't whole is told, and never shared.
+        for name in names:
+            for path in (self.root / "Games").glob(f"{name}.*"):
+                path.write_bytes(path.read_bytes()[:-3000000])
+        self.shelf.scan()
+        self.assertTrue(set(names).isdisjoint(self.games()))
+
+    def test_ready_when_asked_for(self):
+        """Each game shows before it's ready, and the one that's asked for is made ready first."""
+        self.put("Games/Loose.iso", disc_image({"default.xex": program("12345678"), "a.bin": self.big}, 0))
+        with zipfile.ZipFile(self.root / "Games/Zipped.zip", "w") as file:
+            file.writestr("Inside/default.xex", program("12345679"))
+        os.utime(self.root / "Games/Zipped.zip", (1, 1))
+        self.shelf.list_games()
+        before = self.games()
+        self.assertEqual(before["Zipped"]["files"], f".xtreme360/{before['Zipped']['id']}.json")
+        self.assertEqual({one for one in before if before[one]["files"] in self.shelf.waiting}, {"Loose", "Zipped"})
+        order, read, unpack = [], self.shelf.read_game, self.shelf.unpack_one
+        self.shelf.read_game = lambda address, one: order.append(one.name) or read(address, one)
+        self.shelf.unpack_one = lambda one: order.append(one.path.name) or unpack(one)
+        self.assertTrue(self.shelf.is_ready(before["Zipped"]["files"]))
+        self.assertEqual(order[:2], ["Zipped.zip", "Zipped"])
+        with self.shelf.busy:  # until it has ended
+            pass
+        self.assertEqual(self.games()["Zipped"]["id"], before["Zipped"]["id"])
+        self.assertEqual(self.files("Zipped")[0], ["Games/Zipped/default.xex"])
+        self.assertTrue((self.root / "Games/Zipped.zip").exists())
+        # What takes longer is told to ask again, and what isn't there isn't there.
+        self.put("Games/Loose.iso", disc_image({"default.xex": program("12345678"), "b.bin": self.big}, 0))
+        self.shelf.list_games()
+        server.WANTED_SECONDS, self.shelf.refresh = 0.2, lambda at_once=False: None
+        running = http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.handler(self.shelf, ""))
+        threading.Thread(target=running.serve_forever, daemon=True).start()
+        connection = http.client.HTTPConnection(*running.server_address)
+        for path, status in ((before["Loose"]["files"], 503), (before["Zipped"]["files"], 200), (".xtreme360/0000000000000000.json", 404), (".xtreme360/unpacked", 404)):
+            connection.request("GET", "/" + path)
+            answer = connection.getresponse()
+            answer.read()
+            self.assertEqual(answer.status, status, path)
+        connection.close()
+        running.shutdown()
+        running.server_close()
+
+    def test_prepare(self):
+        """Makes all ready, and deletes only what it unpacked itself and is still the same."""
+        def zipped(name, *inside):
+            with zipfile.ZipFile(self.root / "Games" / name, "w") as file:
+                for one in inside:
+                    file.writestr(one, program("12345678"))
+            os.utime(self.root / "Games" / name, (1, 1))
+
+        def prepare(*more):
+            return subprocess.run([sys.executable, server.__file__, "--config", str(self.root / "server.conf"), "--prepare", *more],
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", check=True,
+                                  env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
+
+        self.put("server.conf", f"# mine\nfolder = {self.root}\nname = \"My shelf\"\n".encode())
+        for name in ("One.zip", "Kept.zip"):
+            zipped(name, "default.xex")
+        zipped("Nothing.zip", "readme.xex")
+        self.put("Games/By hand/default.xex", program("12345678"))
+        zipped("By hand.zip", "default.xex")
+        there = lambda: sorted(path.name for path in (self.root / "Games").glob("*.zip"))
+        self.assertIn("8 games ready", prepare("--keep"))
+        self.assertEqual(there(), ["By hand.zip", "Kept.zip", "Nothing.zip", "One.zip"])
+        zipped("Kept.zip", "default.xex", "another.bin")  # it's a new one now
+        self.assertIn("deleted One.zip", prepare())
+        self.assertEqual(there(), ["By hand.zip", "Kept.zip", "Nothing.zip"])
+        self.assertTrue({"One", "Kept", "By hand"} <= set(self.games()))
+        self.assertNotIn("reading", prepare())
+
+    def test_config(self):
+        def serve(text, *more):
+            self.put("server.conf", text.encode())
+            return subprocess.run([sys.executable, server.__file__, "--config", str(self.root / "server.conf"), "--index-only", *more],
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                                  env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+
+        good = f"folder = {self.root}\n"
+        for text, more, on in ((good, (), False), (good + "streaming = on\n", (), True), (good + "streaming = on\n", ("--streaming", "off"), False), (good + "streaming =\n", (), False)):
+            self.assertEqual(serve(text, *more).returncode, 0, text)
+            self.assertIs(json.loads((self.root / "games.json").read_text("utf-8"))["streaming"], on, text)
+        for text, why in (("", "say the games' folder"), ("folder = here", "from the / on"), (f"folder = {self.root / 'gone'}", "no folder"),
+                          (good + "streaming = yes", "on or off"), (good + "port = many", "a number")):
+            done = serve(text)
+            self.assertNotEqual(done.returncode, 0, text)
+            self.assertIn(why, done.stderr)
+        self.assertFalse((self.root / "gone").exists())
+        self.assertIn("line 2: there's no setting called colour", serve(good + "colour = red").stderr)
 
     def test_names(self):
         self.assertEqual(server.name_for_console("a" * 60 + ".nes"), "a" * 38 + ".nes")
