@@ -1,10 +1,10 @@
 # Xtreme360 Server
 
-Shares copies of your own games from your computer, for [Xtreme360](https://github.com/Open-Xtreme-360/open-xtreme360) to play
-over the network or install on your Xbox 360. One file, and nothing to install but Python 3.10 or later.
+Shares copies of your own games from your computer, for [Xtreme360](https://github.com/Open-Xtreme-360/open-xtreme360) to
+install on your Xbox 360 or, if you turn it on, play over the network. One file, and nothing to install but Python 3.10 or later.
 
-*Compartilha cópias dos seus próprios jogos, para o Xtreme360 jogar pela rede ou instalar no seu Xbox 360. Um arquivo só, e você só precisa do
-Python 3.10 ou mais novo.*
+*Compartilha cópias dos seus próprios jogos, para o Xtreme360 instalar no seu Xbox 360 ou, se você ligar,
+jogar pela rede. Um arquivo só, e você só precisa do Python 3.10 ou mais novo.*
 
 **[Step by step guide](docs/install.md) · [Guia passo a passo](docs/instalar.md)** (Windows, Linux)
 
@@ -23,8 +23,9 @@ Python 3.10 ou mais novo.*
    python3 xtreme360_server.py my-games
    ```
 
-3. **In Xtreme360 / No Xtreme360:** Settings, General, Add server / Ajustes, Geral, Adicionar servidor.
-   Type the address it shows / Digite o endereço que aparecer. Covers go there too / As capas também ficam ali.
+3. **In Xtreme360 / No Xtreme360:** Settings, General, Game servers / Ajustes, Geral, Servidores de jogos.
+   Type the address it shows, and your games show in **Games**, with their covers. / Digite o endereço que aparecer, e seus jogos
+   aparecem em **Jogos**, com as capas.
 
 | Option | |
 |---|---|
@@ -35,7 +36,7 @@ Python 3.10 ou mais novo.*
 
 ## Streaming and its cache / Streaming e o cache
 
-With `--streaming on`, Xtreme360 offers **Play over the network**. What the game reads stays on the console's hard drive, so each
+Experimental. With `--streaming on`, Xtreme360 offers **Play over the network**. What the game reads stays on the console's hard drive, so each
 piece comes over the network only once. / Com `--streaming on`, o Xtreme360 oferece **Jogar pela rede**. O que o jogo lê fica no
 HD do console, e cada pedaço só vem pela rede uma vez.
 
