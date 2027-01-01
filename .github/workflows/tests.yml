@@ -20,3 +20,9 @@ jobs:
         with:
           python-version: '3.10'
       - run: python tests/test_server.py
+      - if: runner.os == 'Linux'
+        run: |
+          sudo ./install.sh "$HOME/My games"
+          curl -fsS --retry 5 --retry-connrefused localhost:8360/games.json
+          xtreme-prepare
+          sudo ./install.sh --remove

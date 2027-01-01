@@ -1,0 +1,21 @@
+[Unit]
+Description=Xtreme360 Server: shares your games with the console
+Documentation=https://github.com/Open-Xtreme-360/open-xtreme360-server
+Wants=network-online.target
+After=network-online.target
+# The games' drive may come later than this.
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+ExecStart=/usr/bin/python3 /usr/local/lib/xtreme360/xtreme360_server.py --config /etc/xtreme360/server.conf
+Restart=on-failure
+RestartSec=10
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+NoNewPrivileges=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

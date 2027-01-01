@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Makes the games in the server's folder ready at once, and deletes the archives it unpacked. With --keep, deletes nothing.
+exec /usr/bin/python3 /usr/local/lib/xtreme360/xtreme360_server.py --config /etc/xtreme360/server.conf --prepare "$@"

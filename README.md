@@ -10,38 +10,44 @@ jogar pela rede. Um arquivo só, e você só precisa do Python 3.10 ou mais novo
 >
 > **Só para preservação digital.** Cópias de mídias suas, em casa. Não é serviço online, loja nem assinatura, e o projeto não tem nem sugere servidores.
 
-**[Step by step guide](docs/install.md) · [Guia passo a passo](docs/instalar.md)** (Windows, Linux)
+**[Step by step guide](docs/install.md) · [Guia passo a passo](docs/instalar.md)**
 
 1. **Put your games in a folder / Ponha os jogos em uma pasta**
 
    | | |
    |---|---|
-   | `Games/` | `.iso`, `.zip`, `.7z`, `.rar`, GOD and XBLA files, or folders with a `default.xex` / Arquivos `.iso`, `.zip`, `.7z`, `.rar`, GOD e XBLA, ou pastas com `default.xex` |
+   | `Games/` | `.iso` (whole or cut), `.zar`, `.cso`, `.zip`, `.7z`, `.rar`, GOD and XBLA files, or folders with a `default.xex` / `.iso` (inteiro ou em pedaços), `.zar`, `.cso`, `.zip`, `.7z`, `.rar`, GOD e XBLA, ou pastas com `default.xex` |
    | `Content/0000000000000000/<title>/<type>/<file>` | GOD, XBLA |
    | `Roms/` | Games for emulators, loose / Jogos para emuladores, soltos |
    | `Covers/<title>.jpg` | Your own images, such as `12345678.jpg`, `12345678-wide.jpg` or `uCity.png` / Imagens suas |
 
-2. **Share it / Compartilhe**
+2. **Install it on Linux, as a service / Instale no Linux, como serviço**
 
    ```bash
-   python3 xtreme360_server.py my-games
+   sudo ./install.sh "/mnt/data/Xbox 360"
    ```
 
 3. **In Xtreme360 / No Xtreme360:** Settings, General, Game servers / Ajustes, Geral, Servidores de jogos.
    Type the address it shows, and your games show in **Games**, with their covers. / Digite o endereço que aparecer, e seus jogos
    aparecem em **Jogos**, com as capas.
 
-| Option | |
+**New games / Jogos novos:** put them in `Games` and run `xtreme-prepare`. It unpacks, checks and **deletes the archives it unpacked**;
+`--keep` deletes nothing. Forgot it? The game is made ready when you choose it on the console. / Ponha em `Games` e rode
+`xtreme-prepare`. Ele extrai, confere e **apaga os compactados que extraiu**; com `--keep`, não apaga nada. Esqueceu? O jogo é
+preparado quando você o escolhe no console.
+
+| | |
 |---|---|
-| `--password 1234` | Asked of whoever connects / Pedida a quem se conecta |
-| `--name "My shelf"` | What the launcher shows / O nome no launcher |
-| `--streaming on` | Xbox 360 games can be played over the network; off at first, and remembered / Jogos de Xbox 360 podem ser jogados pela rede; vem desligado, e a escolha fica guardada |
-| `--index-only` | Only writes the lists, for another web server / Só grava as listas, para outro servidor web |
+| `sudo nano /etc/xtreme360/server.conf` | Folder, playing over the network, port, password / Pasta, jogar pela rede, porta, senha |
+| `sudo systemctl restart xtreme-server` | After changing it / Depois de mudar |
+| `journalctl -fu xtreme-server` | What it's doing / O que ele está fazendo |
+| `sudo ufw allow from 192.168.0.0/24 to any port 8360 proto tcp` | Lets your home network in; change it to yours / Libera a sua rede de casa; troque pela sua |
+| `python3 xtreme360_server.py my-games` | Only tries it, with nothing installed / Só experimenta, sem instalar |
 
 ## Playing over the network / Jogar pela rede
 
-Experimental: **it may be slow, and may still freeze the console**, which you then turn off by its button. With `--streaming on`, Xtreme360 offers **Play over the network**. What the game reads stays on the console's hard drive, so each
-piece comes over the network only once. / Com `--streaming on`, o Xtreme360 oferece **Jogar pela rede**. O que o jogo lê fica no
+Experimental: **it may be slow, and may still freeze the console**, which you then turn off by its button. With `streaming = on`, Xtreme360 offers **Play over the network**. What the game reads stays on the console's hard drive, so each
+piece comes over the network only once. / Com `streaming = on`, o Xtreme360 oferece **Jogar pela rede**. O que o jogo lê fica no
 HD do console, e cada pedaço só vem pela rede uma vez.
 
 ```mermaid
