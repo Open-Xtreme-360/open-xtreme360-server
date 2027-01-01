@@ -52,7 +52,8 @@ SYSTEM_FOLDERS = {name.lower() for name in SYSTEMS} | {
 SECTOR = 2048
 DISC_STARTS = (0, 0xFD90000, 0x2080000, 0x18300000)  # where the game's part of a disc's image may begin
 DISC_MAGIC = b"MICROSOFT*XBOX*MEDIA"
-RESCAN_SECONDS = 30
+RESCAN_SECONDS = 5
+WAIT_SECONDS = 1.5  # for that, before the list is answered as it was
 
 
 def is_name(name):
@@ -380,7 +381,7 @@ class Shelf:
         self.shared = dict(shared)
 
     def refresh(self):
-        """Looks for new games, without making who asked wait."""
+        """Looks for new games. Who asked only waits a little: a big one that's new takes longer, and shows the next time."""
         if time.monotonic() - self.scanned < RESCAN_SECONDS or not self.busy.acquire(blocking=False):
             return
 
@@ -390,7 +391,9 @@ class Shelf:
             finally:
                 self.busy.release()
 
-        threading.Thread(target=run, daemon=True).start()
+        scan = threading.Thread(target=run, daemon=True)
+        scan.start()
+        scan.join(WAIT_SECONDS)
 
 
 def handler(shelf, password):

@@ -1,21 +1,21 @@
 # Xtreme360 Server
 
-Shares copies of your own games from your computer, for [Xtreme360](https://github.com/Open-Xtreme-360/open-xtreme360) to install on
-your Xbox 360. One file, and nothing to install but Python 3.10 or later.
+Shares copies of your own games from your computer, for [Xtreme360](https://github.com/Open-Xtreme-360/open-xtreme360) to play
+over the network or install on your Xbox 360. One file, and nothing to install but Python 3.10 or later.
 
-*Compartilha cópias dos seus próprios jogos, para o Xtreme360 instalar no seu Xbox 360. Um arquivo só, e você só precisa do
+*Compartilha cópias dos seus próprios jogos, para o Xtreme360 jogar pela rede ou instalar no seu Xbox 360. Um arquivo só, e você só precisa do
 Python 3.10 ou mais novo.*
+
+**[Step by step guide](docs/install.md) · [Guia passo a passo](docs/instalar.md)** (Windows, Linux)
 
 1. **Put your games in a folder / Ponha os jogos em uma pasta**
 
    | | |
    |---|---|
-   | `Games/<name>/default.xex` | Extracted games / Jogos em pasta |
+   | `Games/` | `.iso` files, or folders with a `default.xex` / Arquivos `.iso`, ou pastas com `default.xex` |
    | `Content/0000000000000000/<title>/<type>/<file>` | GOD, XBLA |
-   | `Roms/<system>/` | Games for emulators / Jogos para emuladores |
+   | `Roms/` | Games for emulators, loose / Jogos para emuladores, soltos |
    | `Covers/<title>.jpg` | Your own images, such as `45410830.jpg`, `45410830-wide.jpg` or `uCity.png` / Imagens suas |
-
-   Names: up to 42 characters, no accents. / Nomes: até 42 caracteres, sem acentos.
 
 2. **Share it / Compartilhe**
 

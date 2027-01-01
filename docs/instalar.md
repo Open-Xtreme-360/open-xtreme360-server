@@ -1,0 +1,81 @@
+# Instalar o servidor de jogos
+
+O servidor fica no seu computador e mostra ao Xtreme360 as cópias dos **seus** jogos. No console você escolhe: **jogar pela
+rede**, sem baixar, ou **baixar**. Precisa do Python 3.10 ou mais novo e, para baixar o projeto, do Git.
+
+## Windows (PowerShell)
+
+```powershell
+winget install Python.Python.3.13 Git.Git
+```
+
+Feche e abra o PowerShell, e então:
+
+```powershell
+git clone https://github.com/Open-Xtreme-360/open-xtreme360-server
+cd open-xtreme360-server
+python xtreme360_server.py "D:\Xbox 360"
+```
+
+Se o Windows perguntar sobre o firewall, permita em **redes privadas**.
+
+## Linux
+
+```bash
+git clone https://github.com/Open-Xtreme-360/open-xtreme360-server
+cd open-xtreme360-server
+python3 xtreme360_server.py "/mnt/dados/Xbox 360"
+```
+
+Com firewall, libere a porta: `sudo ufw allow 8360/tcp` no Ubuntu, `sudo firewall-cmd --add-port=8360/tcp --permanent` e
+`sudo firewall-cmd --reload` no Fedora.
+
+## A pasta
+
+`"D:\Xbox 360"` e `"/mnt/dados/Xbox 360"` são exemplos: use a que quiser. O servidor cria o que falta dentro dela e guarda a
+escolha: **da próxima vez, basta `python xtreme360_server.py`**. Para trocar, diga outra pasta. Ctrl+C encerra.
+
+| Onde | O que pôr |
+|---|---|
+| `Games` | O `.iso` do jogo, do jeito que está, ou a pasta com o `default.xex` |
+| `Roms` | Jogos de outros consoles, soltos. O servidor acha o sistema pelo arquivo: `.gba`, `.sfc`, `.nes`… |
+| `Content/0000000000000000` | Jogos GOD e XBLA |
+| `Covers` | Suas imagens, com o código do jogo: `45410830.jpg`, `45410830-wide.jpg` |
+
+**O `.iso` não precisa ser extraído.** O servidor lê de dentro dele e entrega os arquivos prontos; no console só chegam as
+pastas do jogo, nunca o `.iso`. O seu arquivo continua no computador, sem cópia dobrada.
+
+Um `.zip`, ou um `.bin` solto, não diz de que console é: ponha em `Roms/PS1`, `Roms/Mega Drive`…
+
+## No Xtreme360
+
+**Ajustes, Geral, Servidores de jogos, Adicionar servidor**, e digite o endereço que o servidor mostrou, como `192.168.0.10:8360`. Os
+jogos aparecem apagados na aba **Jogos**. Aperte **A** em um deles:
+
+- **Jogar pela rede** abre na hora, direto do computador. Use cabo: no Wi-Fi as telas de carregamento demoram mais. O computador
+  precisa ficar ligado, e salvar funciona como sempre.
+- **Baixar** instala no console.
+- Em jogos de outros consoles, **Jogar** baixa para a pasta certa e abre.
+
+## Abrir sozinho no Linux
+
+```bash
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/xtreme360-server.service <<FIM
+[Service]
+ExecStart=/usr/bin/python3 "$PWD/xtreme360_server.py"
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+FIM
+systemctl --user enable --now xtreme360-server
+```
+
+Rode na pasta do servidor, depois de ter escolhido a pasta dos jogos uma vez.
+
+## Se não aparecer
+
+- **Sem resposta:** o console e o computador estão na mesma rede? O firewall deixa a porta 8360?
+- **Um jogo não está na lista:** o servidor diz o motivo na tela dele. Um `.iso` grande e novo leva alguns segundos para ser lido.
+- **Porta ocupada:** `--port 8361`. **Com senha:** `--password 1234`.

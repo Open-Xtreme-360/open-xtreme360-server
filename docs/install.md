@@ -1,0 +1,81 @@
+# Installing the games server
+
+The server runs on your computer and shows Xtreme360 the copies of **your own** games. On the console you choose: **play over the
+network**, with nothing downloaded, or **download**. It needs Python 3.10 or later, and Git to get the project.
+
+## Windows (PowerShell)
+
+```powershell
+winget install Python.Python.3.13 Git.Git
+```
+
+Close PowerShell and open it again, and then:
+
+```powershell
+git clone https://github.com/Open-Xtreme-360/open-xtreme360-server
+cd open-xtreme360-server
+python xtreme360_server.py "D:\Xbox 360"
+```
+
+If Windows asks about the firewall, allow **private networks**.
+
+## Linux
+
+```bash
+git clone https://github.com/Open-Xtreme-360/open-xtreme360-server
+cd open-xtreme360-server
+python3 xtreme360_server.py "/mnt/data/Xbox 360"
+```
+
+With a firewall, open the port: `sudo ufw allow 8360/tcp` on Ubuntu, `sudo firewall-cmd --add-port=8360/tcp --permanent` and
+`sudo firewall-cmd --reload` on Fedora.
+
+## The folder
+
+`"D:\Xbox 360"` and `"/mnt/data/Xbox 360"` are examples: use any. The server makes what's missing in it and remembers the choice:
+**the next time, `python xtreme360_server.py` is enough**. To change it, say another folder. Ctrl+C ends it.
+
+| Where | What to put there |
+|---|---|
+| `Games` | The game's `.iso`, just as it is, or the folder with its `default.xex` |
+| `Roms` | Other consoles' games, loose. The server tells the system by the file: `.gba`, `.sfc`, `.nes`… |
+| `Content/0000000000000000` | GOD and XBLA games |
+| `Covers` | Your images, with the game's code: `45410830.jpg`, `45410830-wide.jpg` |
+
+**An `.iso` needs no extracting.** The server reads inside it and hands over the files; only the game's folders reach the console,
+never the `.iso`. Your file stays on the computer, with no second copy.
+
+A `.zip`, or a loose `.bin`, doesn't tell its console: put it in `Roms/PS1`, `Roms/Mega Drive`…
+
+## In Xtreme360
+
+**Settings, General, Game servers, Add server**, and type the address the server showed, such as `192.168.0.10:8360`. The games show
+dimmed in **Games**. Press **A** on one:
+
+- **Play over the network** opens it at once, straight from the computer. Use a cable: over Wi-Fi the loading screens take longer.
+  The computer has to stay on, and saving works as always.
+- **Download** installs it on the console.
+- For other consoles' games, **Play** downloads to the right folder and opens it.
+
+## Starting by itself on Linux
+
+```bash
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/xtreme360-server.service <<END
+[Service]
+ExecStart=/usr/bin/python3 "$PWD/xtreme360_server.py"
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+END
+systemctl --user enable --now xtreme360-server
+```
+
+Run it in the server's folder, after choosing the games' folder once.
+
+## If something doesn't show
+
+- **No answer:** are the console and the computer on the same network? Does the firewall let port 8360 through?
+- **A game isn't listed:** the server says why on its own screen. A big new `.iso` takes some seconds to be read.
+- **The port is taken:** `--port 8361`. **With a password:** `--password 1234`.
