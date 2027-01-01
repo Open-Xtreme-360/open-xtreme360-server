@@ -791,6 +791,7 @@ def main():
     except OSError as error:
         sys.exit(f"port {options.port} can't be used, perhaps the server is already running: {error.strerror}")
     server.daemon_threads = True
+    print("For digital preservation only: copies of media you own / Só para preservação digital: cópias de mídias suas", flush=True)
     print(f"Folder / Pasta: {root}", flush=True)
     print("Streaming: on" if shelf.streaming else "Streaming: off (--streaming on)", flush=True)
     print(f"In Xtreme360, Settings, General, Game servers, type {own_address()}:{options.port}", flush=True)

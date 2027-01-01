@@ -1,5 +1,7 @@
 # Instalar o servidor de jogos
 
+> **Só para preservação digital.** Cópias de mídias suas, em casa. Não é serviço online, loja nem assinatura, e o projeto não tem nem sugere servidores.
+
 O servidor fica no seu computador e mostra ao Xtreme360 as cópias dos **seus** jogos. No console você **baixa** ou, se ligar
 isso no servidor, **joga pela rede**, sem baixar. Precisa do Python 3.10 ou mais novo e, para baixar o projeto, do Git.
 
@@ -40,7 +42,7 @@ escolha: **da próxima vez, basta `python xtreme360_server.py`**. Para trocar, d
 | `Games` | O `.iso` do jogo, do jeito que está, a pasta com o `default.xex`, um `.zip`, `.7z` ou `.rar` com um deles, ou arquivos GOD e XBLA |
 | `Roms` | Jogos de outros consoles, soltos. O servidor acha o sistema pelo arquivo: `.gba`, `.sfc`, `.nes`… |
 | `Content/0000000000000000` | Jogos GOD e XBLA |
-| `Covers` | Suas imagens, com o código do jogo: `45410830.jpg`, `45410830-wide.jpg` |
+| `Covers` | Suas imagens, com o código do jogo: `12345678.jpg`, `12345678-wide.jpg` |
 
 **O `.iso` não precisa ser extraído.** O servidor lê de dentro dele e entrega os arquivos prontos; no console só chegam as
 pastas do jogo, nunca o `.iso`. O seu arquivo continua no computador, sem cópia dobrada.
@@ -48,12 +50,12 @@ pastas do jogo, nunca o `.iso`. O seu arquivo continua no computador, sem cópia
 **Compactados são extraídos sozinhos**, também os divididos em partes, para a pasta `Unpacked` ao lado. Depois disso, pode apagar o
 compactado. Para `.7z` e `.rar`, instale antes o 7-Zip (`winget install 7zip.7zip`) ou, no Linux, o `unar`.
 
-**Jogo de dois discos:** ponha todos em uma pasta com o nome do jogo. Se um deles só instala dados, como o disco 1 do GTA V, tudo vira
+**Jogo de dois discos:** ponha todos em uma pasta com o nome do jogo. Se um deles só instala dados, tudo vira
 um jogo só, e os dados vão para o lugar certo do HD. Esses precisam ser baixados, pois não jogam pela rede, e pedem um Xtreme360 mais novo que o 0.0.4.
 
 Um `.zip`, ou um `.bin` solto, não diz de que console é: ponha em `Roms/PS1`, `Roms/Mega Drive`…
 
-## Jogar pela rede (streaming)
+## Jogar pela rede
 
 **Experimental.** Pode ficar lento, e ainda pode travar o console: nesse caso, desligue pelo botão. Baixar o jogo não tem nenhum dos dois problemas.
 

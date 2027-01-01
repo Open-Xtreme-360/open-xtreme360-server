@@ -6,6 +6,10 @@ install on your Xbox 360 or, if you turn it on, play over the network. One file,
 *Compartilha cópias dos seus próprios jogos, para o Xtreme360 instalar no seu Xbox 360 ou, se você ligar,
 jogar pela rede. Um arquivo só, e você só precisa do Python 3.10 ou mais novo (e do 7-Zip ou `unar` para `.7z` e `.rar`).*
 
+> **For digital preservation only.** Copies of media you own, at home. It's not an online service, a store or a subscription, and the project neither has nor suggests servers.
+>
+> **Só para preservação digital.** Cópias de mídias suas, em casa. Não é serviço online, loja nem assinatura, e o projeto não tem nem sugere servidores.
+
 **[Step by step guide](docs/install.md) · [Guia passo a passo](docs/instalar.md)** (Windows, Linux)
 
 1. **Put your games in a folder / Ponha os jogos em uma pasta**
@@ -15,7 +19,7 @@ jogar pela rede. Um arquivo só, e você só precisa do Python 3.10 ou mais novo
    | `Games/` | `.iso`, `.zip`, `.7z`, `.rar`, GOD and XBLA files, or folders with a `default.xex` / Arquivos `.iso`, `.zip`, `.7z`, `.rar`, GOD e XBLA, ou pastas com `default.xex` |
    | `Content/0000000000000000/<title>/<type>/<file>` | GOD, XBLA |
    | `Roms/` | Games for emulators, loose / Jogos para emuladores, soltos |
-   | `Covers/<title>.jpg` | Your own images, such as `45410830.jpg`, `45410830-wide.jpg` or `uCity.png` / Imagens suas |
+   | `Covers/<title>.jpg` | Your own images, such as `12345678.jpg`, `12345678-wide.jpg` or `uCity.png` / Imagens suas |
 
 2. **Share it / Compartilhe**
 
@@ -34,7 +38,7 @@ jogar pela rede. Um arquivo só, e você só precisa do Python 3.10 ou mais novo
 | `--streaming on` | Xbox 360 games can be played over the network; off at first, and remembered / Jogos de Xbox 360 podem ser jogados pela rede; vem desligado, e a escolha fica guardada |
 | `--index-only` | Only writes the lists, for another web server / Só grava as listas, para outro servidor web |
 
-## Streaming and its cache / Streaming e o cache
+## Playing over the network / Jogar pela rede
 
 Experimental: **it may be slow, and may still freeze the console**, which you then turn off by its button. With `--streaming on`, Xtreme360 offers **Play over the network**. What the game reads stays on the console's hard drive, so each
 piece comes over the network only once. / Com `--streaming on`, o Xtreme360 oferece **Jogar pela rede**. O que o jogo lê fica no
@@ -62,9 +66,6 @@ flowchart TD
 It shares only the games it lists, and nothing else in the folder. At home, the password isn't encrypted: don't open this to
 the internet. / Só os jogos listados são compartilhados. A senha não é cifrada: não abra isto para a internet.
 
-**For copies of games you own.** The project neither has nor suggests servers. / **Para cópias de jogos que são seus.** O
-projeto não tem nem sugere servidores.
-
 [The format, and a checker](https://open-xtreme-360.github.io/open-xtreme360/server/) · Tests: `python3 tests/test_server.py` · GPL-3.0 or later
 
-Not affiliated with Microsoft; Xbox is its trademark. / Sem vínculo com a Microsoft; Xbox é marca dela. [Terms and privacy](https://open-xtreme-360.github.io/open-xtreme360/legal/) / [Termos e privacidade](https://open-xtreme-360.github.io/open-xtreme360/legal/)
+An independent project, not affiliated with the console's maker. Trademarks belong to their owners. / Projeto independente, sem vínculo com a fabricante do console. As marcas são dos seus donos. [Terms and privacy](https://open-xtreme-360.github.io/open-xtreme360/legal/) / [Termos e privacidade](https://open-xtreme-360.github.io/open-xtreme360/legal/)

@@ -1,5 +1,7 @@
 # Installing the games server
 
+> **For digital preservation only.** Copies of media you own, at home. It's not an online service, a store or a subscription, and the project neither has nor suggests servers.
+
 The server runs on your computer and shows Xtreme360 the copies of **your own** games. On the console you **download**
 them or, if you turn it on here, **play over the network**, with nothing downloaded. It needs Python 3.10 or later, and Git to get the project.
 
@@ -40,7 +42,7 @@ With a firewall, open the port: `sudo ufw allow 8360/tcp` on Ubuntu, `sudo firew
 | `Games` | The game's `.iso`, just as it is, the folder with its `default.xex`, a `.zip`, `.7z` or `.rar` with either, or GOD and XBLA files |
 | `Roms` | Other consoles' games, loose. The server tells the system by the file: `.gba`, `.sfc`, `.nes`… |
 | `Content/0000000000000000` | GOD and XBLA games |
-| `Covers` | Your images, with the game's code: `45410830.jpg`, `45410830-wide.jpg` |
+| `Covers` | Your images, with the game's code: `12345678.jpg`, `12345678-wide.jpg` |
 
 **An `.iso` needs no extracting.** The server reads inside it and hands over the files; only the game's folders reach the console,
 never the `.iso`. Your file stays on the computer, with no second copy.
@@ -48,12 +50,12 @@ never the `.iso`. Your file stays on the computer, with no second copy.
 **Archives are unpacked by themselves**, also those in parts, to the `Unpacked` folder beside them. After that you can delete the
 archive. For `.7z` and `.rar`, install 7-Zip first (`winget install 7zip.7zip`) or, on Linux, `unar`.
 
-**A game of two discs:** put them all in a folder with the game's name. If one of them only installs data, as GTA V's disc 1 does, they
+**A game of two discs:** put them all in a folder with the game's name. If one of them only installs data, they
 become one game, and the data goes to its place on the hard drive. Those have to be downloaded, as they don't play over the network, and need an Xtreme360 newer than 0.0.4.
 
 A `.zip`, or a loose `.bin`, doesn't tell its console: put it in `Roms/PS1`, `Roms/Mega Drive`…
 
-## Playing over the network (streaming)
+## Playing over the network
 
 **Experimental.** It may be slow, and may still freeze the console: then turn it off by its button. Downloading the game has neither problem.
 
